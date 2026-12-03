@@ -1,20 +1,8 @@
-import { drizzle } from "drizzle-orm/node-postgres";
-import { Pool } from "pg";
+import { neon } from "@neondatabase/serverless";
+import { drizzle } from "drizzle-orm/neon-http";
+import { serverEnv } from "@/env";
 import * as schema from "./schema";
 
-const globalForDb = globalThis as unknown as {
-  pgPool: Pool | undefined;
-};
+const sql = neon(serverEnv.DATABASE_URL);
 
-const pool =
-  globalForDb.pgPool ??
-  new Pool({
-    connectionString: process.env.DATABASE_URL,
-  });
-
-if (process.env.NODE_ENV !== "production") {
-  globalForDb.pgPool = pool;
-}
-
-export const db = drizzle(pool, { schema });
-export { pool };
+export const db = drizzle({ client: sql, schema });

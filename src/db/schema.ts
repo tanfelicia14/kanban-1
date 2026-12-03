@@ -2,6 +2,7 @@ import { relations } from "drizzle-orm";
 import {
   boolean,
   index,
+  integer,
   pgEnum,
   pgTable,
   text,
@@ -82,6 +83,21 @@ export const verification = pgTable(
   (table) => [index("verification_identifier_idx").on(table.identifier)],
 );
 
+export const boards = pgTable(
+  "boards",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    ownerId: text("owner_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [index("boards_owner_id_idx").on(table.ownerId)],
+);
+
 export const taskStatusEnum = pgEnum("task_status", [
   "todo",
   "in-progress",
@@ -94,32 +110,46 @@ export const taskPriorityEnum = pgEnum("task_priority", [
   "high",
 ]);
 
-export const task = pgTable(
-  "task",
+export const tasks = pgTable(
+  "tasks",
   {
     id: text("id")
       .primaryKey()
       .$defaultFn(() => crypto.randomUUID()),
+    boardId: text("board_id")
+      .notNull()
+      .references(() => boards.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
     title: text("title").notNull(),
     description: text("description"),
     status: taskStatusEnum("status").default("todo").notNull(),
     priority: taskPriorityEnum("priority").default("medium").notNull(),
-    ownerId: text("owner_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+    dueDate: timestamp("due_date"),
+    position: integer("position").default(0).notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")
       .defaultNow()
       .$onUpdate(() => new Date())
       .notNull(),
   },
-  (table) => [index("task_owner_id_idx").on(table.ownerId)],
+  (table) => [
+    index("tasks_user_id_idx").on(table.userId),
+    index("tasks_board_id_idx").on(table.boardId),
+    index("tasks_board_status_pos_idx").on(
+      table.boardId,
+      table.status,
+      table.position,
+    ),
+  ],
 );
 
 export const userRelations = relations(user, ({ many }) => ({
   sessions: many(session),
   accounts: many(account),
-  tasks: many(task),
+  boards: many(boards),
+  tasks: many(tasks),
 }));
 
 export const sessionRelations = relations(session, ({ one }) => ({
@@ -136,9 +166,21 @@ export const accountRelations = relations(account, ({ one }) => ({
   }),
 }));
 
-export const taskRelations = relations(task, ({ one }) => ({
+export const boardRelations = relations(boards, ({ one, many }) => ({
   owner: one(user, {
-    fields: [task.ownerId],
+    fields: [boards.ownerId],
+    references: [user.id],
+  }),
+  tasks: many(tasks),
+}));
+
+export const taskRelations = relations(tasks, ({ one }) => ({
+  board: one(boards, {
+    fields: [tasks.boardId],
+    references: [boards.id],
+  }),
+  user: one(user, {
+    fields: [tasks.userId],
     references: [user.id],
   }),
 }));
