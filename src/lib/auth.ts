@@ -31,12 +31,21 @@ export const auth = betterAuth({
     maxPasswordLength: 128,
     autoSignIn: true,
   },
+  account: {
+    accountLinking: {
+      enabled: true,
+      disableImplicitLinking: false,
+      requireLocalEmailVerified: true,
+      allowDifferentEmails: false,
+    },
+  },
   socialProviders: {
     ...(configuredSocialProviders.google
       ? {
           google: {
             clientId: serverEnv.GOOGLE_CLIENT_ID,
             clientSecret: serverEnv.GOOGLE_CLIENT_SECRET,
+            scope: ["email", "profile"],
           },
         }
       : {}),
@@ -45,6 +54,7 @@ export const auth = betterAuth({
           github: {
             clientId: serverEnv.GITHUB_CLIENT_ID,
             clientSecret: serverEnv.GITHUB_CLIENT_SECRET,
+            scope: ["read:user", "user:email"],
           },
         }
       : {}),
