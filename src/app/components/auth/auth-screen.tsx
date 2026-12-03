@@ -1,27 +1,28 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { FormEvent, useMemo, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm, useWatch, type Resolver } from "react-hook-form";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { AlertCircle, Check, Eye, EyeOff, Loader2 } from "lucide-react";
+import { AlertCircle, Check, Eye, EyeOff, Loader2, RotateCcw } from "lucide-react";
 import LajurLogo from "@/app/components/brand/lajur-logo";
 import { authClient } from "@/lib/auth-client";
-import { loginSchema, registerSchema } from "@/lib/validations/auth";
+import {
+  loginSchema,
+  registerSchema,
+  type ProvidersResponse,
+  type RegisterInput,
+} from "@/schemas/auth";
 
 export type AuthMode = "login" | "register";
 export type SocialProviderId = "google" | "github" | "facebook";
 type SubmitStatus = "idle" | "loading" | "success" | "error";
 
-export interface ConfiguredProviders {
-  google: boolean;
-  github: boolean;
-  facebook: boolean;
-}
-
 interface AuthScreenProps {
   initialMode: AuthMode;
-  configuredProviders: ConfiguredProviders;
+  configuredProviders: ProvidersResponse;
   oauthError?: string | null;
 }
 
@@ -41,12 +42,6 @@ const AuthCanvas = dynamic(() => import("./auth-canvas"), {
     </div>
   ),
 });
-
-interface FieldErrors {
-  name?: string;
-  email?: string;
-  password?: string;
-}
 
 const PROVIDER_META: Array<{
   id: SocialProviderId;
@@ -154,12 +149,7 @@ export default function AuthScreen({
   const shouldReduceMotion = useReducedMotion();
 
   const [mode, setMode] = useState<AuthMode>(initialMode);
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-
-  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(
     oauthError
       ? "Login sosial dibatalkan atau gagal diproses. Silakan coba lagi."
@@ -169,24 +159,53 @@ export default function AuthScreen({
   const [loadingProvider, setLoadingProvider] =
     useState<SocialProviderId | null>(null);
 
-  const passwordRules = useMemo(
-    () => [
-      { label: "Minimal 8 karakter", met: password.length >= 8 },
-      { label: "Mengandung huruf", met: /[A-Za-z]/.test(password) },
-      { label: "Mengandung angka", met: /[0-9]/.test(password) },
-    ],
-    [password],
-  );
+  const activeResolver = (
+    mode === "login" ? zodResolver(loginSchema) : zodResolver(registerSchema)
+  ) as unknown as Resolver<RegisterInput>;
+
+  const {
+    register,
+    handleSubmit,
+    reset,
+    control,
+    setError,
+    clearErrors,
+    formState: { errors },
+  } = useForm<RegisterInput>({
+    resolver: activeResolver,
+    mode: "onTouched",
+    reValidateMode: "onChange",
+    defaultValues: {
+      name: "",
+      email: "",
+      password: "",
+    },
+  });
+
+  const watchedPassword = useWatch({ control, name: "password" }) ?? "";
+
+  const passwordRules = [
+    { label: "Minimal 8 karakter", met: watchedPassword.length >= 8 },
+    { label: "Mengandung huruf", met: /[A-Za-z]/.test(watchedPassword) },
+    { label: "Mengandung angka", met: /[0-9]/.test(watchedPassword) },
+  ];
 
   const switchMode = (nextMode: AuthMode) => {
     if (nextMode === mode) return;
     setMode(nextMode);
-    setFieldErrors({});
+    clearErrors();
     setFormError(null);
     setSubmitStatus("idle");
   };
 
-  const resetErrorOnEdit = () => {
+  const handleResetForm = () => {
+    reset({ name: "", email: "", password: "" });
+    clearErrors();
+    setFormError(null);
+    setSubmitStatus("idle");
+  };
+
+  const clearServerErrorOnEdit = () => {
     if (submitStatus === "error") {
       setSubmitStatus("idle");
     }
@@ -195,37 +214,26 @@ export default function AuthScreen({
     }
   };
 
-  const handleEmailSubmit = async (event: FormEvent) => {
-    event.preventDefault();
-    setFieldErrors({});
+  const onValidSubmit = async (values: RegisterInput) => {
     setFormError(null);
+    setSubmitStatus("loading");
 
-    if (mode === "register") {
-      const parsed = registerSchema.safeParse({ name, email, password });
-      if (!parsed.success) {
-        const nextErrors: FieldErrors = {};
-        for (const issue of parsed.error.issues) {
-          const field = issue.path[0] as keyof FieldErrors | undefined;
-          if (field && !nextErrors[field]) {
-            nextErrors[field] = issue.message;
-          }
-        }
-        setFieldErrors(nextErrors);
-        setSubmitStatus("error");
-        return;
-      }
-
-      setSubmitStatus("loading");
-      try {
+    try {
+      if (mode === "register") {
         const { error } = await authClient.signUp.email({
-          name: parsed.data.name,
-          email: parsed.data.email,
-          password: parsed.data.password,
+          name: values.name,
+          email: values.email,
+          password: values.password,
           callbackURL: "/board",
         });
 
         if (error) {
-          setFormError(translateAuthError(error.message, error.status));
+          const translated = translateAuthError(error.message, error.status);
+          if (translated.toLowerCase().includes("email")) {
+            setError("email", { type: "server", message: translated });
+          } else {
+            setFormError(translated);
+          }
           setSubmitStatus("error");
           return;
         }
@@ -233,32 +241,12 @@ export default function AuthScreen({
         setSubmitStatus("success");
         router.push("/board");
         router.refresh();
-      } catch {
-        setFormError("Tidak bisa terhubung ke server. Periksa koneksi atau database.");
-        setSubmitStatus("error");
+        return;
       }
-      return;
-    }
 
-    const parsed = loginSchema.safeParse({ email, password });
-    if (!parsed.success) {
-      const nextErrors: FieldErrors = {};
-      for (const issue of parsed.error.issues) {
-        const field = issue.path[0] as keyof FieldErrors | undefined;
-        if (field && !nextErrors[field]) {
-          nextErrors[field] = issue.message;
-        }
-      }
-      setFieldErrors(nextErrors);
-      setSubmitStatus("error");
-      return;
-    }
-
-    setSubmitStatus("loading");
-    try {
       const { error } = await authClient.signIn.email({
-        email: parsed.data.email,
-        password: parsed.data.password,
+        email: values.email,
+        password: values.password,
         callbackURL: "/board",
       });
 
@@ -272,9 +260,15 @@ export default function AuthScreen({
       router.push("/board");
       router.refresh();
     } catch {
-      setFormError("Tidak bisa terhubung ke server. Periksa koneksi atau database.");
+      setFormError(
+        "Tidak bisa terhubung ke server. Periksa koneksi atau database.",
+      );
       setSubmitStatus("error");
     }
+  };
+
+  const onInvalidSubmit = () => {
+    setSubmitStatus("error");
   };
 
   const handleSocialLogin = async (provider: SocialProviderId) => {
@@ -309,6 +303,16 @@ export default function AuthScreen({
   };
 
   const isBusy = submitStatus === "loading" || loadingProvider !== null;
+
+  const nameField = register("name", {
+    onChange: clearServerErrorOnEdit,
+  });
+  const emailField = register("email", {
+    onChange: clearServerErrorOnEdit,
+  });
+  const passwordField = register("password", {
+    onChange: clearServerErrorOnEdit,
+  });
 
   return (
     <div className="min-h-screen w-full overflow-x-hidden bg-[#f7f5f0] lg:grid lg:grid-cols-[1.08fr_1fr]">
@@ -431,7 +435,11 @@ export default function AuthScreen({
               </div>
             )}
 
-            <form onSubmit={handleEmailSubmit} noValidate className="space-y-4">
+            <form
+              onSubmit={handleSubmit(onValidSubmit, onInvalidSubmit)}
+              noValidate
+              className="space-y-4"
+            >
               <AnimatePresence initial={false}>
                 {mode === "register" && (
                   <motion.div
@@ -463,31 +471,23 @@ export default function AuthScreen({
                       </label>
                       <input
                         id="auth-name"
-                        name="name"
                         type="text"
                         autoComplete="name"
-                        value={name}
-                        onChange={(e) => {
-                          setName(e.target.value);
-                          setFieldErrors((prev) => ({
-                            ...prev,
-                            name: undefined,
-                          }));
-                          resetErrorOnEdit();
-                        }}
-                        aria-invalid={Boolean(fieldErrors.name)}
+                        {...nameField}
+                        aria-invalid={Boolean(errors.name)}
                         aria-describedby={
-                          fieldErrors.name ? "auth-name-error" : undefined
+                          errors.name ? "auth-name-error" : undefined
                         }
                         placeholder="Fabian Syah"
                         className="min-h-[44px] w-full rounded-xl border border-zinc-400 bg-white px-3.5 py-2 text-sm text-zinc-900 placeholder:text-zinc-500 focus:border-[#c2410c]"
                       />
-                      {fieldErrors.name && (
+                      {errors.name?.message && (
                         <p
                           id="auth-name-error"
+                          role="alert"
                           className="mt-1.5 text-xs font-medium text-red-700"
                         >
-                          {fieldErrors.name}
+                          {errors.name.message}
                         </p>
                       )}
                     </div>
@@ -504,28 +504,23 @@ export default function AuthScreen({
                 </label>
                 <input
                   id="auth-email"
-                  name="email"
                   type="email"
                   autoComplete="email"
-                  value={email}
-                  onChange={(e) => {
-                    setEmail(e.target.value);
-                    setFieldErrors((prev) => ({ ...prev, email: undefined }));
-                    resetErrorOnEdit();
-                  }}
-                  aria-invalid={Boolean(fieldErrors.email)}
+                  {...emailField}
+                  aria-invalid={Boolean(errors.email)}
                   aria-describedby={
-                    fieldErrors.email ? "auth-email-error" : undefined
+                    errors.email ? "auth-email-error" : undefined
                   }
                   placeholder="nama@email.com"
                   className="min-h-[44px] w-full rounded-xl border border-zinc-400 bg-white px-3.5 py-2 text-sm text-zinc-900 placeholder:text-zinc-500 focus:border-[#c2410c]"
                 />
-                {fieldErrors.email && (
+                {errors.email?.message && (
                   <p
                     id="auth-email-error"
+                    role="alert"
                     className="mt-1.5 text-xs font-medium text-red-700"
                   >
-                    {fieldErrors.email}
+                    {errors.email.message}
                   </p>
                 )}
               </div>
@@ -540,23 +535,14 @@ export default function AuthScreen({
                 <div className="relative">
                   <input
                     id="auth-password"
-                    name="password"
                     type={showPassword ? "text" : "password"}
                     autoComplete={
                       mode === "login" ? "current-password" : "new-password"
                     }
-                    value={password}
-                    onChange={(e) => {
-                      setPassword(e.target.value);
-                      setFieldErrors((prev) => ({
-                        ...prev,
-                        password: undefined,
-                      }));
-                      resetErrorOnEdit();
-                    }}
-                    aria-invalid={Boolean(fieldErrors.password)}
+                    {...passwordField}
+                    aria-invalid={Boolean(errors.password)}
                     aria-describedby={
-                      fieldErrors.password ? "auth-password-error" : undefined
+                      errors.password ? "auth-password-error" : undefined
                     }
                     placeholder="Minimal 8 karakter"
                     className="min-h-[44px] w-full rounded-xl border border-zinc-400 bg-white py-2 pr-12 pl-3.5 text-sm text-zinc-900 placeholder:text-zinc-500 focus:border-[#c2410c]"
@@ -578,17 +564,18 @@ export default function AuthScreen({
                     )}
                   </button>
                 </div>
-                {fieldErrors.password && (
+                {errors.password?.message && (
                   <p
                     id="auth-password-error"
+                    role="alert"
                     className="mt-1.5 text-xs font-medium text-red-700"
                   >
-                    {fieldErrors.password}
+                    {errors.password.message}
                   </p>
                 )}
 
                 <AnimatePresence initial={false}>
-                  {mode === "register" && password.length > 0 && (
+                  {mode === "register" && watchedPassword.length > 0 && (
                     <motion.ul
                       key="password-rules"
                       initial={
@@ -624,68 +611,82 @@ export default function AuthScreen({
                 </AnimatePresence>
               </div>
 
-              <motion.button
-                type="submit"
-                disabled={isBusy}
-                animate={
-                  submitStatus === "error" && !shouldReduceMotion
-                    ? { x: [0, -6, 6, -4, 4, 0] }
-                    : { x: 0 }
-                }
-                transition={{ duration: 0.35 }}
-                className={`flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-colors disabled:cursor-not-allowed disabled:opacity-70 ${
-                  submitStatus === "success"
-                    ? "bg-emerald-700"
-                    : submitStatus === "error"
-                      ? "bg-red-700 hover:bg-red-800"
-                      : "bg-[#c2410c] hover:bg-[#9a3412]"
-                }`}
-              >
-                <AnimatePresence mode="wait" initial={false}>
-                  {submitStatus === "loading" && (
-                    <motion.span
-                      key="loading"
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0 }}
-                      className="inline-flex items-center gap-2"
-                    >
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      <span>Memproses...</span>
-                    </motion.span>
-                  )}
-                  {submitStatus === "success" && (
-                    <motion.span
-                      key="success"
-                      initial={{ opacity: 0, scale: 0.96 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0 }}
-                      className="inline-flex items-center gap-2"
-                    >
-                      <Check className="h-4 w-4" />
-                      <span>
-                        {mode === "login"
-                          ? "Berhasil masuk, membuka papan..."
-                          : "Akun dibuat, membuka papan..."}
-                      </span>
-                    </motion.span>
-                  )}
-                  {(submitStatus === "idle" || submitStatus === "error") && (
-                    <motion.span
-                      key={submitStatus}
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0 }}
-                    >
-                      {submitStatus === "error"
-                        ? "Periksa data dan coba lagi"
-                        : mode === "login"
-                          ? "Masuk ke Lajur"
-                          : "Buat Akun Lajur"}
-                    </motion.span>
-                  )}
-                </AnimatePresence>
-              </motion.button>
+              <div className="flex gap-2">
+                <motion.button
+                  type="submit"
+                  disabled={isBusy}
+                  animate={
+                    submitStatus === "error" && !shouldReduceMotion
+                      ? { x: [0, -6, 6, -4, 4, 0] }
+                      : { x: 0 }
+                  }
+                  transition={{ duration: 0.35 }}
+                  className={`flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-colors disabled:cursor-not-allowed disabled:opacity-70 ${
+                    submitStatus === "success"
+                      ? "bg-emerald-700"
+                      : submitStatus === "error"
+                        ? "bg-red-700 hover:bg-red-800"
+                        : "bg-[#c2410c] hover:bg-[#9a3412]"
+                  }`}
+                >
+                  <AnimatePresence mode="wait" initial={false}>
+                    {submitStatus === "loading" && (
+                      <motion.span
+                        key="loading"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        className="inline-flex items-center gap-2"
+                      >
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        <span>Memproses...</span>
+                      </motion.span>
+                    )}
+                    {submitStatus === "success" && (
+                      <motion.span
+                        key="success"
+                        initial={{ opacity: 0, scale: 0.96 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0 }}
+                        className="inline-flex items-center gap-2"
+                      >
+                        <Check className="h-4 w-4" />
+                        <span>
+                          {mode === "login"
+                            ? "Berhasil masuk, membuka papan..."
+                            : "Akun dibuat, membuka papan..."}
+                        </span>
+                      </motion.span>
+                    )}
+                    {(submitStatus === "idle" || submitStatus === "error") && (
+                      <motion.span
+                        key={submitStatus}
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                      >
+                        {submitStatus === "error"
+                          ? "Periksa data dan coba lagi"
+                          : mode === "login"
+                            ? "Masuk ke Lajur"
+                            : "Buat Akun Lajur"}
+                      </motion.span>
+                    )}
+                  </AnimatePresence>
+                </motion.button>
+
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={handleResetForm}
+                  aria-label="Reset form"
+                  title="Reset form"
+                  className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-3.5 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                  <span>Reset</span>
+                </button>
+              </div>
             </form>
           </div>
         </motion.div>

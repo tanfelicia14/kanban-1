@@ -1,24 +1,35 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
-import { useKanbanStore } from "@/store/useKanbanStore";
-import type {
-  CreateTaskInput,
-  Task,
-  TaskPriority,
-  TaskStatus,
-} from "@/types/task";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm } from "react-hook-form";
+import { AlertCircle, Check, Loader2, RotateCcw } from "lucide-react";
+import {
+  taskFormSchema,
+  type CreateTaskInput,
+  type Task,
+  type TaskFormValues,
+  type TaskStatus,
+} from "@/schemas/task";
+import { useKanbanStore, type ActionResult } from "@/store/useKanbanStore";
 import { columns } from "../../lib/dummy-data";
 import Button from "../../ui/button";
 import Modal from "../../ui/modal";
 import Column from "./coloum";
 
-/* ---------- Form kecil untuk tambah/edit task ---------- */
+type FormSubmitState = "idle" | "loading" | "success" | "error";
+
 interface TaskFormProps {
   initial: Task | null;
   defaultStatus: TaskStatus;
-  onSubmit: (data: CreateTaskInput) => Promise<void> | void;
+  onSubmit: (data: CreateTaskInput) => Promise<ActionResult>;
   onCancel: () => void;
+}
+
+function toDateInputValue(isoString?: string | null): string {
+  if (!isoString) return "";
+  return isoString.slice(0, 10);
 }
 
 function TaskForm({
@@ -27,32 +38,108 @@ function TaskForm({
   onSubmit,
   onCancel,
 }: TaskFormProps) {
-  const [title, setTitle] = useState(initial?.title ?? "");
-  const [description, setDescription] = useState(initial?.description ?? "");
-  const [priority, setPriority] = useState<TaskPriority>(
-    initial?.priority ?? "medium"
-  );
-  const [status, setStatus] = useState<TaskStatus>(
-    initial?.status ?? defaultStatus
-  );
+  const [submitState, setSubmitState] = useState<FormSubmitState>("idle");
+  const [serverError, setServerError] = useState<string | null>(null);
 
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!title.trim()) return;
-    const trimmedDescription = description.trim();
-    onSubmit({
-      title: title.trim(),
-      ...(trimmedDescription ? { description: trimmedDescription } : {}),
-      priority,
-      status,
+  const baselineValues: TaskFormValues = {
+    title: initial?.title ?? "",
+    description: initial?.description ?? "",
+    priority: initial?.priority ?? "medium",
+    status: initial?.status ?? defaultStatus,
+    dueDate: toDateInputValue(initial?.dueDate),
+  };
+
+  const {
+    register,
+    handleSubmit,
+    reset,
+    setError,
+    clearErrors,
+    formState: { errors },
+  } = useForm<TaskFormValues>({
+    resolver: zodResolver(taskFormSchema),
+    mode: "onTouched",
+    reValidateMode: "onChange",
+    defaultValues: baselineValues,
+  });
+
+  const handleReset = () => {
+    reset({
+      title: "",
+      description: "",
+      priority: "medium",
+      status: defaultStatus,
+      dueDate: "",
     });
+    clearErrors();
+    setServerError(null);
+    setSubmitState("idle");
+  };
+
+  const clearFeedback = () => {
+    if (submitState === "error") setSubmitState("idle");
+    if (serverError) setServerError(null);
+  };
+
+  const onValidSubmit = async (values: TaskFormValues) => {
+    setServerError(null);
+    setSubmitState("loading");
+
+    const result = await onSubmit({
+      title: values.title,
+      description: values.description || undefined,
+      priority: values.priority,
+      status: values.status,
+      dueDate: values.dueDate || null,
+    });
+
+    if (!result.ok) {
+      setSubmitState("error");
+      if (result.fieldErrors) {
+        for (const [field, messages] of Object.entries(result.fieldErrors)) {
+          const firstMsg = messages[0];
+          if (
+            firstMsg &&
+            (field === "title" ||
+              field === "description" ||
+              field === "priority" ||
+              field === "status" ||
+              field === "dueDate")
+          ) {
+            setError(field, { type: "server", message: firstMsg });
+          }
+        }
+      }
+      setServerError(result.error ?? "Gagal menyimpan task.");
+      return;
+    }
+
+    setSubmitState("success");
+  };
+
+  const onInvalidSubmit = () => {
+    setSubmitState("error");
   };
 
   const inputClass =
     "min-h-[44px] w-full rounded-lg border border-zinc-400 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-[#c2410c]";
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-3">
+    <form
+      onSubmit={handleSubmit(onValidSubmit, onInvalidSubmit)}
+      noValidate
+      className="flex flex-col gap-3"
+    >
+      {serverError && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-700" />
+          <span>{serverError}</span>
+        </div>
+      )}
+
       <div>
         <label
           htmlFor="task-title"
@@ -62,12 +149,22 @@ function TaskForm({
         </label>
         <input
           id="task-title"
+          {...register("title", { onChange: clearFeedback })}
+          aria-invalid={Boolean(errors.title)}
+          aria-describedby={errors.title ? "task-title-error" : undefined}
           className={inputClass}
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
           placeholder="Contoh: Buat halaman login"
           autoFocus
         />
+        {errors.title?.message && (
+          <p
+            id="task-title-error"
+            role="alert"
+            className="mt-1 text-xs font-medium text-red-700"
+          >
+            {errors.title.message}
+          </p>
+        )}
       </div>
 
       <div>
@@ -79,14 +176,26 @@ function TaskForm({
         </label>
         <textarea
           id="task-description"
+          {...register("description", { onChange: clearFeedback })}
+          aria-invalid={Boolean(errors.description)}
+          aria-describedby={
+            errors.description ? "task-description-error" : undefined
+          }
           className="w-full rounded-lg border border-zinc-400 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-[#c2410c]"
           rows={3}
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
         />
+        {errors.description?.message && (
+          <p
+            id="task-description-error"
+            role="alert"
+            className="mt-1 text-xs font-medium text-red-700"
+          >
+            {errors.description.message}
+          </p>
+        )}
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div>
           <label
             htmlFor="task-priority"
@@ -96,9 +205,8 @@ function TaskForm({
           </label>
           <select
             id="task-priority"
+            {...register("priority", { onChange: clearFeedback })}
             className={inputClass}
-            value={priority}
-            onChange={(e) => setPriority(e.target.value as TaskPriority)}
           >
             <option value="low">Low</option>
             <option value="medium">Medium</option>
@@ -114,9 +222,8 @@ function TaskForm({
           </label>
           <select
             id="task-status"
+            {...register("status", { onChange: clearFeedback })}
             className={inputClass}
-            value={status}
-            onChange={(e) => setStatus(e.target.value as TaskStatus)}
           >
             {columns.map((c) => (
               <option key={c.id} value={c.id}>
@@ -125,22 +232,94 @@ function TaskForm({
             ))}
           </select>
         </div>
+        <div>
+          <label
+            htmlFor="task-due-date"
+            className="mb-1 block text-sm font-medium text-zinc-800"
+          >
+            Tenggat
+          </label>
+          <input
+            id="task-due-date"
+            type="date"
+            {...register("dueDate", { onChange: clearFeedback })}
+            aria-invalid={Boolean(errors.dueDate)}
+            className={inputClass}
+          />
+          {errors.dueDate?.message && (
+            <p role="alert" className="mt-1 text-xs font-medium text-red-700">
+              {errors.dueDate.message}
+            </p>
+          )}
+        </div>
       </div>
 
-      <div className="mt-2 flex justify-end gap-2">
-        <Button type="button" variant="secondary" onClick={onCancel}>
-          Batal
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={submitState === "loading"}
+          onClick={handleReset}
+          className="gap-1.5"
+        >
+          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Reset</span>
         </Button>
-        <Button type="submit">{initial ? "Simpan" : "Tambah"}</Button>
+
+        <div className="flex gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={submitState === "loading"}
+            onClick={onCancel}
+          >
+            Batal
+          </Button>
+          <Button
+            type="submit"
+            disabled={submitState === "loading"}
+            className={
+              submitState === "success"
+                ? "bg-emerald-700 hover:bg-emerald-800"
+                : submitState === "error"
+                  ? "bg-red-700 hover:bg-red-800"
+                  : ""
+            }
+          >
+            {submitState === "loading" ? (
+              <span className="inline-flex items-center gap-1.5">
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                <span>Menyimpan...</span>
+              </span>
+            ) : submitState === "success" ? (
+              <span className="inline-flex items-center gap-1.5">
+                <Check className="h-4 w-4" aria-hidden="true" />
+                <span>Tersimpan</span>
+              </span>
+            ) : initial ? (
+              "Simpan"
+            ) : (
+              "Tambah"
+            )}
+          </Button>
+        </div>
       </div>
     </form>
   );
 }
 
-/* ---------- Board utama ---------- */
 export default function Board() {
-  const { tasks, isLoading, error, fetchTasks, addTask, updateTask, deleteTask } =
-    useKanbanStore();
+  const {
+    tasks,
+    isLoading,
+    error,
+    errorStatus,
+    fetchTasks,
+    addTask,
+    updateTask,
+    deleteTask,
+    clearError,
+  } = useKanbanStore();
 
   const [query, setQuery] = useState("");
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -164,19 +343,21 @@ export default function Board() {
 
   const closeModal = () => setIsModalOpen(false);
 
-  const handleSubmit = async (data: CreateTaskInput) => {
-    const success = editingTask
+  const handleSubmit = async (data: CreateTaskInput): Promise<ActionResult> => {
+    const result = editingTask
       ? await updateTask(editingTask.id, {
           title: data.title,
           description: data.description ?? "",
           priority: data.priority,
           status: data.status,
+          dueDate: data.dueDate ?? null,
         })
       : await addTask(data);
 
-    if (success) {
+    if (result.ok) {
       closeModal();
     }
+    return result;
   };
 
   const handleDelete = async (id: string) => {
@@ -188,9 +369,8 @@ export default function Board() {
     await updateTask(taskId, { status });
   };
 
-  // Filter pencarian (berdasarkan judul)
   const visibleTasks = tasks.filter((t) =>
-    t.title.toLowerCase().includes(query.toLowerCase())
+    t.title.toLowerCase().includes(query.toLowerCase()),
   );
 
   return (
@@ -210,15 +390,64 @@ export default function Board() {
       </div>
 
       {error && (
-        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">
-          {error}
+        <div
+          role="alert"
+          className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0 text-red-700" />
+            <span>{error}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            {errorStatus === 401 ? (
+              <Link
+                href="/login"
+                className="inline-flex min-h-[36px] items-center rounded-lg bg-red-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-800"
+              >
+                Masuk ulang
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void fetchTasks()}
+                className="inline-flex min-h-[36px] items-center rounded-lg bg-red-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-800"
+              >
+                Coba lagi
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={clearError}
+              className="inline-flex min-h-[36px] items-center rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-medium text-red-800 hover:bg-red-100"
+            >
+              Tutup
+            </button>
+          </div>
         </div>
       )}
 
       {isLoading ? (
-        <p className="py-12 text-center text-sm text-slate-500">
-          Memuat task...
-        </p>
+        <div
+          aria-busy="true"
+          aria-label="Memuat papan tugas"
+          className="grid grid-cols-1 gap-4 md:grid-cols-3"
+        >
+          {columns.map((column) => (
+            <div
+              key={column.id}
+              className="flex min-h-75 animate-pulse flex-col rounded-xl border-t-4 border-zinc-300 bg-white/80 p-3 shadow-sm"
+            >
+              <div className="mb-4 flex items-center justify-between">
+                <div className="h-5 w-28 rounded bg-zinc-200" />
+                <div className="h-8 w-20 rounded-lg bg-zinc-200" />
+              </div>
+              <div className="flex flex-col gap-3">
+                <div className="h-24 rounded-lg border border-zinc-200 bg-zinc-100 p-3" />
+                <div className="h-24 rounded-lg border border-zinc-200 bg-zinc-100 p-3" />
+              </div>
+            </div>
+          ))}
+        </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           {columns.map((column) => (
@@ -240,7 +469,6 @@ export default function Board() {
         onClose={closeModal}
         title={editingTask ? "Edit Task" : "Tambah Task"}
       >
-        {/* key memaksa form di-reset tiap kali modal dibuka untuk task berbeda */}
         <TaskForm
           key={editingTask?.id ?? `new-${targetStatus}-${isModalOpen}`}
           initial={editingTask}

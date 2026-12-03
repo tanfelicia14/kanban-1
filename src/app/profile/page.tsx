@@ -3,8 +3,9 @@ import { count, eq } from "drizzle-orm";
 import ProfileCard from "@/app/components/profile/profile-card";
 import Header from "@/app/layout/header";
 import { db } from "@/db";
-import { account, task } from "@/db/schema";
+import { account, tasks } from "@/db/schema";
 import { requireServerSession } from "@/lib/session";
+import ProfileLoading from "./loading";
 
 async function ProtectedProfile() {
   const session = await requireServerSession();
@@ -16,8 +17,8 @@ async function ProtectedProfile() {
       .where(eq(account.userId, session.user.id)),
     db
       .select({ total: count() })
-      .from(task)
-      .where(eq(task.ownerId, session.user.id)),
+      .from(tasks)
+      .where(eq(tasks.userId, session.user.id)),
   ]);
 
   const providers = Array.from(
@@ -53,13 +54,7 @@ async function ProtectedProfile() {
 
 export default function ProfilePage() {
   return (
-    <Suspense
-      fallback={
-        <div className="flex min-h-screen items-center justify-center bg-[#f7f5f0] text-sm text-zinc-600">
-          Memuat profil...
-        </div>
-      }
-    >
+    <Suspense fallback={<ProfileLoading />}>
       <ProtectedProfile />
     </Suspense>
   );

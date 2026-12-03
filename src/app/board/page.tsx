@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import Board from "@/app/components/board/board";
 import Header from "@/app/layout/header";
 import { requireServerSession } from "@/lib/session";
+import BoardLoading from "./loading";
 
 async function ProtectedBoard() {
   const session = await requireServerSession();
@@ -18,13 +19,7 @@ async function ProtectedBoard() {
 
 export default function BoardPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="flex min-h-screen items-center justify-center bg-[#f7f5f0] text-sm text-zinc-600">
-          Memuat papan tugas...
-        </div>
-      }
-    >
+    <Suspense fallback={<BoardLoading />}>
       <ProtectedBoard />
     </Suspense>
   );

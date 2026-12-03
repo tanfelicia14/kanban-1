@@ -42,6 +42,17 @@ export default function TaskCard({ task, onEdit, onDelete }: TaskCardProps) {
         <p className="mb-3 text-sm text-slate-600">{task.description}</p>
       )}
 
+      {task.dueDate && (
+        <p className="mb-3 font-mono text-xs text-zinc-600">
+          Tenggat:{" "}
+          {new Intl.DateTimeFormat("id-ID", {
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+          }).format(new Date(task.dueDate))}
+        </p>
+      )}
+
       <div className="flex gap-2">
         <Button
           variant="secondary"
