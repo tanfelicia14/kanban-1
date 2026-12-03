@@ -1,121 +1,249 @@
 import { zValidator } from "@hono/zod-validator";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, type SQL } from "drizzle-orm";
 import { Hono } from "hono";
 import { db } from "@/db";
-import { task } from "@/db/schema";
-import { auth } from "@/lib/auth";
-import { createTaskSchema, updateTaskSchema } from "@/lib/validations/task";
+import { boards, tasks } from "@/db/schema";
+import { apiErrorResponseSchema } from "@/schemas/common";
+import {
+  createTaskSchema,
+  deleteTaskResponseSchema,
+  taskParamsSchema,
+  taskQuerySchema,
+  taskResponseSchema,
+  tasksListResponseSchema,
+  updateTaskSchema,
+} from "@/schemas/task";
+import {
+  type AuthEnv,
+  requireAuthMiddleware,
+  validationErrorHook,
+} from "@/server/middleware/auth";
 
-type TaskEnv = {
-  Variables: {
-    userId: string;
-  };
-};
+const taskRoutes = new Hono<AuthEnv>();
 
-const taskRoutes = new Hono<TaskEnv>();
+taskRoutes.use("*", requireAuthMiddleware);
 
-taskRoutes.use("*", async (c, next) => {
-  const session = await auth.api.getSession({
-    headers: c.req.raw.headers,
-  });
-
-  if (!session) {
-    return c.json({ error: "Sesi tidak ditemukan. Silakan masuk terlebih dahulu." }, 401);
+async function resolveOwnedBoardId(
+  userId: string,
+  requestedBoardId?: string,
+): Promise<string | null> {
+  if (requestedBoardId) {
+    const [found] = await db
+      .select({ id: boards.id })
+      .from(boards)
+      .where(and(eq(boards.id, requestedBoardId), eq(boards.ownerId, userId)));
+    return found ? found.id : null;
   }
 
-  c.set("userId", session.user.id);
-  await next();
-});
+  const [existing] = await db
+    .select({ id: boards.id })
+    .from(boards)
+    .where(eq(boards.ownerId, userId))
+    .orderBy(asc(boards.createdAt));
 
-taskRoutes.get("/", async (c) => {
-  const userId = c.get("userId");
-  const rows = await db
-    .select()
-    .from(task)
-    .where(eq(task.ownerId, userId))
-    .orderBy(asc(task.createdAt));
+  if (existing) {
+    return existing.id;
+  }
 
-  return c.json(rows, 200);
-});
+  const [created] = await db
+    .insert(boards)
+    .values({
+      ownerId: userId,
+      title: "Papan Utama",
+    })
+    .returning({ id: boards.id });
+
+  return created ? created.id : null;
+}
+
+taskRoutes.get(
+  "/",
+  zValidator("query", taskQuerySchema, validationErrorHook),
+  async (c) => {
+    const userId = c.get("userId");
+    const query = c.req.valid("query");
+
+    const filters: SQL[] = [eq(tasks.userId, userId)];
+
+    if (query.boardId) {
+      filters.push(eq(tasks.boardId, query.boardId));
+    }
+    if (query.status) {
+      filters.push(eq(tasks.status, query.status));
+    }
+    if (query.priority) {
+      filters.push(eq(tasks.priority, query.priority));
+    }
+    if (query.q) {
+      filters.push(ilike(tasks.title, `%${query.q}%`));
+    }
+
+    const rows = await db
+      .select()
+      .from(tasks)
+      .where(and(...filters))
+      .orderBy(asc(tasks.position), asc(tasks.createdAt));
+
+    return c.json(tasksListResponseSchema.parse(rows), 200);
+  },
+);
 
 taskRoutes.post(
   "/",
-  zValidator("json", createTaskSchema, (result, c) => {
-    if (!result.success) {
-      const firstError = result.error.issues[0]?.message ?? "Data task tidak valid.";
-      return c.json({ error: firstError }, 400);
-    }
-  }),
+  zValidator("json", createTaskSchema, validationErrorHook),
   async (c) => {
     const userId = c.get("userId");
     const input = c.req.valid("json");
 
+    const boardId = await resolveOwnedBoardId(userId, input.boardId);
+    if (!boardId) {
+      return c.json(
+        apiErrorResponseSchema.parse({
+          error: "Papan tidak ditemukan.",
+          code: "BOARD_NOT_FOUND",
+        }),
+        404,
+      );
+    }
+
+    let position = input.position;
+    if (position === undefined) {
+      const [lastInColumn] = await db
+        .select({ position: tasks.position })
+        .from(tasks)
+        .where(
+          and(
+            eq(tasks.boardId, boardId),
+            eq(tasks.userId, userId),
+            eq(tasks.status, input.status),
+          ),
+        )
+        .orderBy(desc(tasks.position))
+        .limit(1);
+      position = lastInColumn ? lastInColumn.position + 1 : 0;
+    }
+
     const [created] = await db
-      .insert(task)
+      .insert(tasks)
       .values({
+        boardId,
+        userId,
         title: input.title,
         description: input.description ?? null,
         status: input.status,
         priority: input.priority,
-        ownerId: userId,
+        dueDate: input.dueDate ? new Date(input.dueDate) : null,
+        position,
       })
       .returning();
 
-    return c.json(created, 201);
+    return c.json(taskResponseSchema.parse(created), 201);
   },
 );
+
+async function handleTaskUpdate(
+  userId: string,
+  id: string,
+  input: ReturnType<typeof updateTaskSchema.parse>,
+) {
+  const [updated] = await db
+    .update(tasks)
+    .set({
+      ...(input.title !== undefined ? { title: input.title } : {}),
+      ...(input.description !== undefined
+        ? { description: input.description || null }
+        : {}),
+      ...(input.status !== undefined ? { status: input.status } : {}),
+      ...(input.priority !== undefined ? { priority: input.priority } : {}),
+      ...(input.position !== undefined ? { position: input.position } : {}),
+      ...(input.dueDate !== undefined
+        ? { dueDate: input.dueDate ? new Date(input.dueDate) : null }
+        : {}),
+    })
+    .where(and(eq(tasks.id, id), eq(tasks.userId, userId)))
+    .returning();
+
+  return updated ?? null;
+}
 
 taskRoutes.patch(
   "/:id",
-  zValidator("json", updateTaskSchema, (result, c) => {
-    if (!result.success) {
-      const firstError = result.error.issues[0]?.message ?? "Data pembaruan tidak valid.";
-      return c.json({ error: firstError }, 400);
-    }
-  }),
+  zValidator("param", taskParamsSchema, validationErrorHook),
+  zValidator("json", updateTaskSchema, validationErrorHook),
   async (c) => {
     const userId = c.get("userId");
-    const id = c.req.param("id");
+    const { id } = c.req.valid("param");
     const input = c.req.valid("json");
 
-    const [updated] = await db
-      .update(task)
-      .set({
-        ...(input.title !== undefined ? { title: input.title } : {}),
-        ...(input.description !== undefined
-          ? { description: input.description || null }
-          : {}),
-        ...(input.status !== undefined ? { status: input.status } : {}),
-        ...(input.priority !== undefined ? { priority: input.priority } : {}),
-      })
-      .where(and(eq(task.id, id), eq(task.ownerId, userId)))
-      .returning();
-
+    const updated = await handleTaskUpdate(userId, id, input);
     if (!updated) {
-      return c.json({ error: "Task tidak ditemukan." }, 404);
+      return c.json(
+        apiErrorResponseSchema.parse({
+          error: "Task tidak ditemukan.",
+          code: "NOT_FOUND",
+        }),
+        404,
+      );
     }
 
-    return c.json(updated, 200);
+    return c.json(taskResponseSchema.parse(updated), 200);
   },
 );
 
-taskRoutes.delete("/:id", async (c) => {
-  const userId = c.get("userId");
-  const id = c.req.param("id");
+taskRoutes.put(
+  "/:id",
+  zValidator("param", taskParamsSchema, validationErrorHook),
+  zValidator("json", updateTaskSchema, validationErrorHook),
+  async (c) => {
+    const userId = c.get("userId");
+    const { id } = c.req.valid("param");
+    const input = c.req.valid("json");
 
-  const [removed] = await db
-    .delete(task)
-    .where(and(eq(task.id, id), eq(task.ownerId, userId)))
-    .returning();
+    const updated = await handleTaskUpdate(userId, id, input);
+    if (!updated) {
+      return c.json(
+        apiErrorResponseSchema.parse({
+          error: "Task tidak ditemukan.",
+          code: "NOT_FOUND",
+        }),
+        404,
+      );
+    }
 
-  if (!removed) {
-    return c.json({ error: "Task tidak ditemukan." }, 404);
-  }
+    return c.json(taskResponseSchema.parse(updated), 200);
+  },
+);
 
-  return c.json(
-    { message: "Task berhasil dihapus.", task: removed },
-    200,
-  );
-});
+taskRoutes.delete(
+  "/:id",
+  zValidator("param", taskParamsSchema, validationErrorHook),
+  async (c) => {
+    const userId = c.get("userId");
+    const { id } = c.req.valid("param");
+
+    const [removed] = await db
+      .delete(tasks)
+      .where(and(eq(tasks.id, id), eq(tasks.userId, userId)))
+      .returning();
+
+    if (!removed) {
+      return c.json(
+        apiErrorResponseSchema.parse({
+          error: "Task tidak ditemukan.",
+          code: "NOT_FOUND",
+        }),
+        404,
+      );
+    }
+
+    return c.json(
+      deleteTaskResponseSchema.parse({
+        message: "Task berhasil dihapus.",
+        task: removed,
+      }),
+      200,
+    );
+  },
+);
 
 export default taskRoutes;

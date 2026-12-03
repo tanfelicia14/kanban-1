@@ -2,16 +2,20 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
 import { handle } from "hono/vercel";
+import { clientEnv, serverEnv } from "@/env";
 import { auth, configuredSocialProviders } from "@/lib/auth";
 import { checkAuthRateLimit } from "@/lib/ratelimit";
+import { providersResponseSchema } from "@/schemas/auth";
+import { apiErrorResponseSchema } from "@/schemas/common";
+import boardRoutes from "@/server/routes/boards";
 import taskRoutes from "@/server/routes/tasks";
 
 const allowedOrigins = Array.from(
   new Set(
     [
       "http://localhost:3000",
-      process.env.BETTER_AUTH_URL,
-      process.env.NEXT_PUBLIC_APP_URL,
+      serverEnv.BETTER_AUTH_URL,
+      clientEnv.NEXT_PUBLIC_APP_URL,
     ].filter((origin): origin is string => Boolean(origin)),
   ),
 );
@@ -28,7 +32,7 @@ app.use(
       return allowedOrigins.includes(origin) ? origin : "";
     },
     allowHeaders: ["Content-Type", "Authorization"],
-    allowMethods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     exposeHeaders: [
       "Content-Length",
       "X-RateLimit-Limit",
@@ -70,11 +74,11 @@ app.use("/auth/*", async (c, next) => {
       );
       c.header("Retry-After", String(retryAfterSeconds));
       return c.json(
-        {
+        apiErrorResponseSchema.parse({
           error:
             "Terlalu banyak percobaan. Tunggu sebentar sebelum mencoba lagi.",
           code: "RATE_LIMITED",
-        },
+        }),
         429,
       );
     }
@@ -84,20 +88,28 @@ app.use("/auth/*", async (c, next) => {
 });
 
 app.get("/providers", (c) => {
-  return c.json(configuredSocialProviders, 200);
+  return c.json(providersResponseSchema.parse(configuredSocialProviders), 200);
 });
 
 app.all("/auth/*", (c) => auth.handler(c.req.raw));
 
+app.route("/boards", boardRoutes);
 app.route("/tasks", taskRoutes);
 
 app.onError((err, c) => {
   console.error("[API Error]", err);
-  return c.json({ error: "Terjadi gangguan pada server." }, 500);
+  return c.json(
+    apiErrorResponseSchema.parse({
+      error: "Terjadi gangguan pada server.",
+      code: "INTERNAL_SERVER_ERROR",
+    }),
+    500,
+  );
 });
 
 export const GET = handle(app);
 export const POST = handle(app);
+export const PUT = handle(app);
 export const PATCH = handle(app);
 export const DELETE = handle(app);
 export const OPTIONS = handle(app);

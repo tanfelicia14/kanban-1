@@ -1,9 +1,10 @@
 import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
 import type { SecondaryStorage } from "better-auth";
+import { serverEnv } from "@/env";
 
-const redisUrl = process.env.UPSTASH_REDIS_REST_URL;
-const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+const redisUrl = serverEnv.UPSTASH_REDIS_REST_URL;
+const redisToken = serverEnv.UPSTASH_REDIS_REST_TOKEN;
 
 export const hasUpstashConfig = Boolean(redisUrl && redisToken);
 
