@@ -1,13 +1,16 @@
-export type TaskStatus = 'todo' | 'in-progress' | 'done';
+export type TaskStatus = "todo" | "in-progress" | "done";
 
-export type TaskPriority = 'low' | 'medium' | 'high';
+export type TaskPriority = "low" | "medium" | "high";
 
 export interface Task {
   id: string;
   title: string;
-  description?: string;
+  description?: string | null;
   status: TaskStatus;
   priority: TaskPriority;
+  ownerId: string;
+  createdAt?: string | Date;
+  updatedAt?: string | Date;
 }
 
 export interface CreateTaskInput {

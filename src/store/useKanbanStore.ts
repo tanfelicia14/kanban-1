@@ -1,9 +1,9 @@
-import { create } from 'zustand';
+import { create } from "zustand";
 import type {
-  Task,
   CreateTaskInput,
+  Task,
   UpdateTaskInput,
-} from '@/types/task';
+} from "@/types/task";
 
 interface KanbanStore {
   tasks: Task[];
@@ -13,6 +13,7 @@ interface KanbanStore {
   addTask: (input: CreateTaskInput) => Promise<boolean>;
   updateTask: (id: string, input: UpdateTaskInput) => Promise<boolean>;
   deleteTask: (id: string) => Promise<boolean>;
+  reset: () => void;
 }
 
 export const useKanbanStore = create<KanbanStore>((set) => ({
@@ -20,93 +21,94 @@ export const useKanbanStore = create<KanbanStore>((set) => ({
   isLoading: false,
   error: null,
 
-  // 1. GET /api/tasks
+  reset: () => set({ tasks: [], isLoading: false, error: null }),
+
   fetchTasks: async () => {
     set({ isLoading: true, error: null });
     try {
-      const res = await fetch('/api/tasks');
+      const res = await fetch("/api/tasks");
+      if (res.status === 401) {
+        set({ tasks: [], isLoading: false, error: "Sesi berakhir. Silakan masuk ulang." });
+        return;
+      }
       if (!res.ok) {
-        throw new Error('Gagal memuat daftar task');
+        throw new Error("Gagal memuat daftar task.");
       }
       const data: Task[] = await res.json();
       set({ tasks: data, isLoading: false });
     } catch (err) {
       set({
-        error: err instanceof Error ? err.message : 'Terjadi kesalahan jaringan',
+        error:
+          err instanceof Error ? err.message : "Terjadi kesalahan jaringan.",
         isLoading: false,
       });
     }
   },
 
-  // 2. POST /api/tasks
   addTask: async (input) => {
     set({ error: null });
     try {
-      const res = await fetch('/api/tasks', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+      const res = await fetch("/api/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(input),
       });
 
-      const data = await res.json();
+      const data: Task & { error?: string } = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || 'Gagal menambahkan task');
+        throw new Error(data.error ?? "Gagal menambahkan task.");
       }
 
-      const newTask: Task = data;
       set((state) => ({
-        tasks: [...state.tasks, newTask],
+        tasks: [...state.tasks, data],
       }));
       return true;
     } catch (err) {
       set({
-        error: err instanceof Error ? err.message : 'Gagal menambahkan task',
+        error:
+          err instanceof Error ? err.message : "Gagal menambahkan task.",
       });
       return false;
     }
   },
 
-  // 3. PATCH /api/tasks/:id
   updateTask: async (id, input) => {
     set({ error: null });
     try {
       const res = await fetch(`/api/tasks/${id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(input),
       });
 
-      const data = await res.json();
+      const data: Task & { error?: string } = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || 'Gagal memperbarui task');
+        throw new Error(data.error ?? "Gagal memperbarui task.");
       }
 
-      const updatedTask: Task = data;
       set((state) => ({
-        tasks: state.tasks.map((task) =>
-          task.id === id ? updatedTask : task
-        ),
+        tasks: state.tasks.map((task) => (task.id === id ? data : task)),
       }));
       return true;
     } catch (err) {
       set({
-        error: err instanceof Error ? err.message : 'Gagal memperbarui task',
+        error:
+          err instanceof Error ? err.message : "Gagal memperbarui task.",
       });
       return false;
     }
   },
 
-  // 4. DELETE /api/tasks/:id
   deleteTask: async (id) => {
     set({ error: null });
     try {
       const res = await fetch(`/api/tasks/${id}`, {
-        method: 'DELETE',
+        method: "DELETE",
       });
 
-      const data = await res.json();
+      const data: { error?: string } = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || 'Gagal menghapus task');
+        throw new Error(data.error ?? "Gagal menghapus task.");
       }
 
       set((state) => ({
@@ -115,7 +117,7 @@ export const useKanbanStore = create<KanbanStore>((set) => ({
       return true;
     } catch (err) {
       set({
-        error: err instanceof Error ? err.message : 'Gagal menghapus task',
+        error: err instanceof Error ? err.message : "Gagal menghapus task.",
       });
       return false;
     }

@@ -1,6 +1,6 @@
 "use client";
 
-import { Priority, Task } from "../../types/kanban";
+import type { Task, TaskPriority } from "@/types/task";
 import Button from "../../ui/button";
 
 interface TaskCardProps {
@@ -9,17 +9,17 @@ interface TaskCardProps {
   onDelete: (id: string) => void;
 }
 
-const priorityBadge: Record<Priority, string> = {
-  low: "bg-green-100 text-green-700",
-  medium: "bg-yellow-100 text-yellow-700",
-  high: "bg-red-100 text-red-700",
+const priorityBadge: Record<TaskPriority, string> = {
+  low: "bg-emerald-100 text-emerald-900",
+  medium: "bg-amber-100 text-amber-900",
+  high: "bg-red-100 text-red-900",
 };
 
-// Garis warna di sisi kiri kartu
-const priorityBorder: Record<Priority, string> = {
-  low: "border-l-green-400",
-  medium: "border-l-yellow-400",
-  high: "border-l-red-400",
+// Garis warna di sisi kiri kartu (menandai prioritas tugas)
+const priorityBorder: Record<TaskPriority, string> = {
+  low: "border-l-emerald-500",
+  medium: "border-l-amber-500",
+  high: "border-l-red-600",
 };
 
 export default function TaskCard({ task, onEdit, onDelete }: TaskCardProps) {

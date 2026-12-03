@@ -1,22 +1,23 @@
 "use client";
 
 import { useState } from "react";
-import { Column as ColumnType, ColumnId, Task } from "../../types/kanban";
+import type { Task, TaskStatus } from "@/types/task";
+import type { Column as ColumnType } from "../../types/kanban";
 import Button from "../../ui/button";
 import TaskCard from "./taskcard";
 
 interface ColumnProps {
   column: ColumnType;
   tasks: Task[];
-  onAdd: (columnId: ColumnId) => void;
+  onAdd: (status: TaskStatus) => void;
   onEdit: (task: Task) => void;
   onDelete: (id: string) => void;
-  onDropTask: (taskId: string, columnId: ColumnId) => void;
+  onDropTask: (taskId: string, status: TaskStatus) => void;
 }
 
 // Satu objek berisi semua class warna per kolom
 const columnTheme: Record<
-  ColumnId,
+  TaskStatus,
   { bg: string; bgOver: string; top: string; badge: string; title: string }
 > = {
   todo: {
@@ -94,7 +95,7 @@ export default function Column({
           />
         ))}
         {tasks.length === 0 && (
-          <p className="py-6 text-center text-sm text-slate-400">
+          <p className="py-6 text-center text-sm text-zinc-600">
             Belum ada task
           </p>
         )}
