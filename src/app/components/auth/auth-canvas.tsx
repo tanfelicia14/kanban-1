@@ -268,7 +268,7 @@ export default function AuthCanvas() {
 
           <motion.div
             style={allowInteractive ? { x: midX, y: midY } : undefined}
-            className="absolute top-24 right-2 left-8 rounded-xl border border-zinc-600/80 bg-[#222831] p-4 shadow-lg"
+            className="absolute top-20 right-2 left-8 rounded-xl border border-zinc-600/80 bg-[#222831] p-4 shadow-lg"
           >
             <div className="mb-2 flex items-center justify-between">
               <span className="font-mono text-xs text-zinc-300">
@@ -288,7 +288,7 @@ export default function AuthCanvas() {
 
           <motion.div
             style={allowInteractive ? { x: frontX, y: frontY } : undefined}
-            className="absolute top-44 right-8 left-0 rounded-xl border border-orange-500/40 bg-[#272d37] p-5 shadow-2xl"
+            className="absolute top-48 right-8 left-0 rounded-xl border border-orange-500/40 bg-[#272d37] p-5 shadow-2xl"
           >
             <div className="mb-2.5 flex items-center justify-between">
               <span className="font-mono text-xs font-semibold text-orange-300">

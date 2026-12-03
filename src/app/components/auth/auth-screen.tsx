@@ -322,17 +322,9 @@ export default function AuthScreen({
 
       <main className="flex min-h-screen flex-col justify-center px-5 py-8 sm:px-8 lg:px-14">
         <motion.div
-          initial={
-            shouldReduceMotion
-              ? { opacity: 0 }
-              : { opacity: 0, y: 12, filter: "blur(6px)" }
-          }
-          animate={
-            shouldReduceMotion
-              ? { opacity: 1 }
-              : { opacity: 1, y: 0, filter: "blur(0px)" }
-          }
-          transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
+          initial={false}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
           className="mx-auto w-full max-w-[440px]"
         >
           <div className="mb-6 lg:hidden">
