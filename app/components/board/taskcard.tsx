@@ -22,7 +22,16 @@ const priorityBorder: Record<Priority, string> = {
   high: "border-l-red-400",
 };
 
-export default function TaskCard({ task, onEdit, onDelete }: TaskCardProps) {
+export default function TaskCard({ task, onEdit, onDelete }: TaskCardProps) 
+{
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const isOverdue =
+    !!task.dueDate &&
+    task.columnId !== "done" &&
+    new Date(task.dueDate) < today;
+    
   return (
     <div
       draggable

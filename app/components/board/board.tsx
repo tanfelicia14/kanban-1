@@ -15,7 +15,8 @@ interface TaskFormProps {
   onCancel: () => void;
 }
 
-function TaskForm({ initial, defaultColumn, onSubmit, onCancel }: TaskFormProps) {
+function TaskForm({ initial, defaultColumn, onSubmit, onCancel }: TaskFormProps) 
+{
   const [title, setTitle] = useState(initial?.title ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [priority, setPriority] = useState<Priority>(initial?.priority ?? "medium");
@@ -92,7 +93,6 @@ function TaskForm({ initial, defaultColumn, onSubmit, onCancel }: TaskFormProps)
   );
 }
 
-/* ---------- Board utama ---------- */
 export default function Board() {
   const [tasks, setTasks] = useState<Task[]>(initialTasks);
   const [query, setQuery] = useState("");
@@ -138,10 +138,13 @@ export default function Board() {
     );
   };
 
-  // Filter pencarian (berdasarkan judul)
   const visibleTasks = tasks.filter((t) =>
     t.title.toLowerCase().includes(query.toLowerCase())
   );
+
+  const total = tasks.length;
+  const done = tasks.filter((t) => t.columnId === "done").length;
+  const percent = total === 0 ? 0 : Math.round((done / total) * 100);
 
   return (
     <div className="mx-auto max-w-6xl px-6 py-6">
