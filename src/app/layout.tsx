@@ -1,19 +1,25 @@
 import type { Metadata } from "next";
+import "@fontsource-variable/plus-jakarta-sans";
+import "@fontsource-variable/jetbrains-mono";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Kanban Board",
-  description: "Aplikasi Kanban Board",
+  title: "Lajur | Papan Kanban Tim",
+  description:
+    "Atur prioritas kerja, pantau progres tiap lajur, dan simpan tugas tim dalam satu ruang.",
 };
 
 export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="id">
-     <body className="min-h-screen bg-linear-to-br from-slate-50 via-indigo-50 to-pink-50 antialiased">
-  {children}
-</body>
+    <html lang="id" suppressHydrationWarning>
+      <body
+        suppressHydrationWarning
+        className="min-h-screen bg-[#f7f5f0] text-zinc-900 antialiased"
+      >
+        {children}
+      </body>
     </html>
   );
 }
