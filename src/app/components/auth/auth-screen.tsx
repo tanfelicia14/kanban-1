@@ -46,23 +46,10 @@ const AuthCanvas = dynamic(() => import("./auth-canvas"), {
 const PROVIDER_META: Array<{
   id: SocialProviderId;
   label: string;
-  envHint: string;
 }> = [
-  {
-    id: "google",
-    label: "Google",
-    envHint: "GOOGLE_CLIENT_ID dan GOOGLE_CLIENT_SECRET",
-  },
-  {
-    id: "github",
-    label: "GitHub",
-    envHint: "GITHUB_CLIENT_ID dan GITHUB_CLIENT_SECRET",
-  },
-  {
-    id: "facebook",
-    label: "Facebook",
-    envHint: "FACEBOOK_CLIENT_ID dan FACEBOOK_CLIENT_SECRET",
-  },
+  { id: "google", label: "Google" },
+  { id: "github", label: "GitHub" },
+  { id: "facebook", label: "Facebook" },
 ];
 
 function ProviderIcon({ provider }: { provider: SocialProviderId }) {
@@ -128,7 +115,7 @@ function translateAuthError(message?: string, status?: number): string {
   if (lower.includes("invalid email or password")) {
     return "Email atau kata sandi salah.";
   }
-  if (lower.includes("user already exists")) {
+  if (lower.includes("user already exists") || lower.includes("email_already_exists")) {
     return "Email ini sudah terdaftar. Silakan masuk saja.";
   }
   if (lower.includes("too many requests")) {
@@ -138,6 +125,28 @@ function translateAuthError(message?: string, status?: number): string {
     return "Kata sandi minimal 8 karakter.";
   }
   return message;
+}
+
+function translateOAuthError(errorCode?: string | null): string | null {
+  if (!errorCode) return null;
+  const code = errorCode.toLowerCase();
+
+  if (code.includes("access_denied") || code.includes("cancel")) {
+    return "Izin login dibatalkan. Silakan coba lagi jika ingin masuk dengan akun sosial.";
+  }
+  if (code.includes("email_not_found")) {
+    return "Provider tidak mengirimkan alamat email (pastikan izin email diberikan atau gunakan akun yang memiliki email terverifikasi).";
+  }
+  if (code.includes("account_not_linked")) {
+    return "Email ini sudah dipakai oleh akun lain yang belum tertaut otomatis. Masuk dengan metode sebelumnya terlebih dahulu.";
+  }
+  if (code.includes("email_already") || code.includes("user_already")) {
+    return "Email ini sudah digunakan oleh akun lain.";
+  }
+  if (code.includes("unable_to_get_user_info") || code.includes("state")) {
+    return "Callback autentikasi gagal atau sesi kedaluwarsa. Silakan coba lagi.";
+  }
+  return "Login sosial gagal diproses. Silakan coba lagi.";
 }
 
 export default function AuthScreen({
@@ -150,14 +159,18 @@ export default function AuthScreen({
 
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [showPassword, setShowPassword] = useState(false);
-  const [formError, setFormError] = useState<string | null>(
-    oauthError
-      ? "Login sosial dibatalkan atau gagal diproses. Silakan coba lagi."
-      : null,
+  const [formError, setFormError] = useState<string | null>(() =>
+    translateOAuthError(oauthError),
   );
   const [submitStatus, setSubmitStatus] = useState<SubmitStatus>("idle");
   const [loadingProvider, setLoadingProvider] =
     useState<SocialProviderId | null>(null);
+  const [errorProvider, setErrorProvider] =
+    useState<SocialProviderId | null>(null);
+
+  const activeProviders = PROVIDER_META.filter(
+    (provider) => configuredProviders[provider.id],
+  );
 
   const activeResolver = (
     mode === "login" ? zodResolver(loginSchema) : zodResolver(registerSchema)
@@ -195,6 +208,7 @@ export default function AuthScreen({
     setMode(nextMode);
     clearErrors();
     setFormError(null);
+    setErrorProvider(null);
     setSubmitStatus("idle");
   };
 
@@ -202,6 +216,7 @@ export default function AuthScreen({
     reset({ name: "", email: "", password: "" });
     clearErrors();
     setFormError(null);
+    setErrorProvider(null);
     setSubmitStatus("idle");
   };
 
@@ -212,10 +227,14 @@ export default function AuthScreen({
     if (formError) {
       setFormError(null);
     }
+    if (errorProvider) {
+      setErrorProvider(null);
+    }
   };
 
   const onValidSubmit = async (values: RegisterInput) => {
     setFormError(null);
+    setErrorProvider(null);
     setSubmitStatus("loading");
 
     try {
@@ -273,28 +292,25 @@ export default function AuthScreen({
 
   const handleSocialLogin = async (provider: SocialProviderId) => {
     setFormError(null);
+    setErrorProvider(null);
     const meta = PROVIDER_META.find((item) => item.id === provider);
-
-    if (!configuredProviders[provider]) {
-      setFormError(
-        `Login ${meta?.label ?? provider} belum aktif. Isi ${meta?.envHint ?? "kredensial OAuth"} di file .env.local lalu restart server.`,
-      );
-      return;
-    }
+    const currentAuthRoute = mode === "register" ? "/register" : "/login";
 
     setLoadingProvider(provider);
     try {
       const { error } = await authClient.signIn.social({
         provider,
         callbackURL: "/board",
-        errorCallbackURL: "/login?error=oauth",
+        errorCallbackURL: `${currentAuthRoute}?error=oauth`,
       });
 
       if (error) {
+        setErrorProvider(provider);
         setFormError(translateAuthError(error.message, error.status));
         setLoadingProvider(null);
       }
     } catch {
+      setErrorProvider(provider);
       setFormError(
         `Gagal memulai login ${meta?.label ?? provider}. Coba beberapa saat lagi.`,
       );
@@ -387,35 +403,48 @@ export default function AuthScreen({
               </p>
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5">
-              {PROVIDER_META.map((provider) => {
-                const isProviderLoading = loadingProvider === provider.id;
-                return (
-                  <button
-                    key={provider.id}
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => handleSocialLogin(provider.id)}
-                    className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-zinc-300 bg-white px-3 py-2.5 text-sm font-medium text-zinc-800 transition-colors hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    {isProviderLoading ? (
-                      <Loader2 className="h-4 w-4 animate-spin text-zinc-700" />
-                    ) : (
-                      <ProviderIcon provider={provider.id} />
-                    )}
-                    <span>{provider.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+            {activeProviders.length > 0 && (
+              <>
+                <div className="flex flex-col gap-2.5">
+                  {activeProviders.map((provider) => {
+                    const isProviderLoading = loadingProvider === provider.id;
+                    const hasProviderError = errorProvider === provider.id;
+                    return (
+                      <button
+                        key={provider.id}
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleSocialLogin(provider.id)}
+                        className={`flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+                          hasProviderError
+                            ? "border-red-300 bg-red-50 text-red-900 hover:bg-red-100"
+                            : "border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-50"
+                        }`}
+                      >
+                        {isProviderLoading ? (
+                          <Loader2 className="h-4 w-4 animate-spin text-zinc-700" />
+                        ) : (
+                          <ProviderIcon provider={provider.id} />
+                        )}
+                        <span>
+                          {isProviderLoading
+                            ? `Menghubungkan ke ${provider.label}...`
+                            : `Lanjut dengan ${provider.label}`}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
 
-            <div className="my-5 flex items-center gap-3">
-              <div className="h-px flex-1 bg-zinc-200" />
-              <span className="text-xs font-medium text-zinc-600">
-                atau pakai email
-              </span>
-              <div className="h-px flex-1 bg-zinc-200" />
-            </div>
+                <div className="my-5 flex items-center gap-3">
+                  <div className="h-px flex-1 bg-zinc-200" />
+                  <span className="text-xs font-medium text-zinc-600">
+                    atau pakai email
+                  </span>
+                  <div className="h-px flex-1 bg-zinc-200" />
+                </div>
+              </>
+            )}
 
             {formError && (
               <div

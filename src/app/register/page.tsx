@@ -4,21 +4,32 @@ import AuthScreen from "@/app/components/auth/auth-screen";
 import { configuredSocialProviders } from "@/lib/auth";
 import { getServerSession } from "@/lib/session";
 
-async function RegisterContent() {
+interface RegisterPageProps {
+  searchParams: Promise<{ error?: string }>;
+}
+
+async function RegisterContent({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string }>;
+}) {
   const session = await getServerSession();
   if (session) {
     redirect("/board");
   }
 
+  const params = await searchParams;
+
   return (
     <AuthScreen
       initialMode="register"
       configuredProviders={configuredSocialProviders}
+      oauthError={params.error ?? null}
     />
   );
 }
 
-export default function RegisterPage() {
+export default function RegisterPage({ searchParams }: RegisterPageProps) {
   return (
     <Suspense
       fallback={
@@ -27,7 +38,7 @@ export default function RegisterPage() {
         </div>
       }
     >
-      <RegisterContent />
+      <RegisterContent searchParams={searchParams} />
     </Suspense>
   );
 }

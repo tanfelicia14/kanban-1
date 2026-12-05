@@ -27,29 +27,56 @@ export const clientEnvSchema = z.object({
     .default("http://localhost:3000"),
 });
 
-export const serverEnvSchema = z.object({
-  NODE_ENV: z
-    .enum(["development", "test", "production"])
-    .default("development"),
-  DATABASE_URL: postgresUrlSchema,
-  DIRECT_URL: postgresUrlSchema,
-  BETTER_AUTH_SECRET: z
-    .string()
-    .trim()
-    .min(32, "BETTER_AUTH_SECRET wajib minimal 32 karakter."),
-  BETTER_AUTH_URL: z
-    .string()
-    .trim()
-    .url("BETTER_AUTH_URL harus berupa URL yang valid."),
-  UPSTASH_REDIS_REST_URL: optionalUrlSchema,
-  UPSTASH_REDIS_REST_TOKEN: z.string().trim().optional().default(""),
-  GOOGLE_CLIENT_ID: z.string().trim().optional().default(""),
-  GOOGLE_CLIENT_SECRET: z.string().trim().optional().default(""),
-  GITHUB_CLIENT_ID: z.string().trim().optional().default(""),
-  GITHUB_CLIENT_SECRET: z.string().trim().optional().default(""),
-  FACEBOOK_CLIENT_ID: z.string().trim().optional().default(""),
-  FACEBOOK_CLIENT_SECRET: z.string().trim().optional().default(""),
-});
+export const serverEnvSchema = z
+  .object({
+    NODE_ENV: z
+      .enum(["development", "test", "production"])
+      .default("development"),
+    DATABASE_URL: postgresUrlSchema,
+    DIRECT_URL: postgresUrlSchema,
+    BETTER_AUTH_SECRET: z
+      .string()
+      .trim()
+      .min(32, "BETTER_AUTH_SECRET wajib minimal 32 karakter."),
+    BETTER_AUTH_URL: z
+      .string()
+      .trim()
+      .url("BETTER_AUTH_URL harus berupa URL yang valid."),
+    UPSTASH_REDIS_REST_URL: optionalUrlSchema,
+    UPSTASH_REDIS_REST_TOKEN: z.string().trim().optional().default(""),
+    GOOGLE_CLIENT_ID: z.string().trim().optional().default(""),
+    GOOGLE_CLIENT_SECRET: z.string().trim().optional().default(""),
+    GITHUB_CLIENT_ID: z.string().trim().optional().default(""),
+    GITHUB_CLIENT_SECRET: z.string().trim().optional().default(""),
+    FACEBOOK_CLIENT_ID: z.string().trim().optional().default(""),
+    FACEBOOK_CLIENT_SECRET: z.string().trim().optional().default(""),
+  })
+  .superRefine((data, ctx) => {
+    const pairs: Array<[keyof typeof data, keyof typeof data, string]> = [
+      ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "Google"],
+      ["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "GitHub"],
+      ["FACEBOOK_CLIENT_ID", "FACEBOOK_CLIENT_SECRET", "Facebook"],
+    ];
+
+    for (const [idKey, secretKey, label] of pairs) {
+      const hasId = Boolean(data[idKey]);
+      const hasSecret = Boolean(data[secretKey]);
+
+      if (hasId && !hasSecret) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [secretKey],
+          message: `${secretKey} wajib diisi jika ${idKey} sudah diisi (OAuth ${label}).`,
+        });
+      } else if (!hasId && hasSecret) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [idKey],
+          message: `${idKey} wajib diisi jika ${secretKey} sudah diisi (OAuth ${label}).`,
+        });
+      }
+    }
+  });
 
 export type ClientEnv = z.infer<typeof clientEnvSchema>;
 export type ServerEnv = z.infer<typeof serverEnvSchema>;

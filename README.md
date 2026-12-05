@@ -23,7 +23,7 @@ Variabel wajib:
 
 Variabel opsional (fitur tambahan):
 - `UPSTASH_REDIS_REST_URL` & `UPSTASH_REDIS_REST_TOKEN`: Rate limiting login/register via Upstash Redis (jika kosong saat dev, otomatis memakai fallback in-memory).
-- `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`, `FACEBOOK_CLIENT_ID` / `FACEBOOK_CLIENT_SECRET`: Lihat panduan callback URL di `.env.example`.
+- `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`, `FACEBOOK_CLIENT_ID` / `FACEBOOK_CLIENT_SECRET`: Wajib diisi berpasangan (ID dan Secret) jika ingin mengaktifkan provider terkait. Lihat panduan lengkap setup console tiap provider di [docs/oauth.md](docs/oauth.md).
 
 > Aplikasi memvalidasi `.env` saat startup melalui `src/env.ts` (`src/instrumentation.ts`) dan akan berhenti dengan pesan error jelas jika variabel wajib belum terisi.
 
