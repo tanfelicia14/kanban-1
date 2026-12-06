@@ -23,6 +23,15 @@ const priorityBorder: Record<TaskPriority, string> = {
 };
 
 export default function TaskCard({ task, onEdit, onDelete }: TaskCardProps) {
+
+const isOverdue = (() => {
+  if (!task.dueDate || task.status === "done") return false;
+  const due = new Date(task.dueDate);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return due < today;
+})();
+
   return (
     <div
       draggable
@@ -42,16 +51,24 @@ export default function TaskCard({ task, onEdit, onDelete }: TaskCardProps) {
         <p className="mb-3 text-sm text-slate-600">{task.description}</p>
       )}
 
-      {task.dueDate && (
-        <p className="mb-3 font-mono text-xs text-zinc-600">
-          Tenggat:{" "}
-          {new Intl.DateTimeFormat("id-ID", {
-            day: "numeric",
-            month: "short",
-            year: "numeric",
-          }).format(new Date(task.dueDate))}
-        </p>
-      )}
+{task.dueDate && (
+  <div className="mb-3 flex flex-wrap items-center gap-2">
+    <p className="font-mono text-xs text-zinc-600">
+      Tenggat:{" "}
+      {new Intl.DateTimeFormat("id-ID", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      }).format(new Date(task.dueDate))}
+    </p>
+    {isOverdue && (
+      <span className="rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-semibold text-white">
+        Terlambat
+      </span>
+    )}
+  </div>
+)}
+
 
       <div className="flex gap-2">
         <Button

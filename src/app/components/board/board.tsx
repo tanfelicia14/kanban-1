@@ -326,6 +326,10 @@ export default function Board() {
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [targetStatus, setTargetStatus] = useState<TaskStatus>("todo");
 
+  const totalTasks = tasks.length;
+  const completedTasks = tasks.filter((task) => task.status === "done").length;
+  const progressPercent = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
+
   useEffect(() => {
     void fetchTasks();
   }, [fetchTasks]);
@@ -375,6 +379,20 @@ export default function Board() {
 
   return (
     <div className="mx-auto max-w-6xl px-6 py-6">
+    <div className="mb-6 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+  <div className="mb-2 flex items-center justify-between text-sm">
+    <span className="font-semibold text-slate-700">Ringkasan Progress</span>
+    <span className="font-mono text-xs text-slate-600">
+      {completedTasks} / {totalTasks} selesai ({progressPercent}%)
+    </span>
+  </div>
+  <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
+    <div
+      className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+      style={{ width: `${progressPercent}%` }}
+    />
+  </div>
+</div>
       <div className="mb-6 flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center">
         <input
           type="text"
