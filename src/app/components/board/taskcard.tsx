@@ -1,6 +1,6 @@
 "use client";
 
-import type { Task, TaskPriority } from "@/types/task";
+import type { Task } from "@/types/task";
 import Button from "../../ui/button";
 
 interface TaskCardProps {
@@ -9,24 +9,30 @@ interface TaskCardProps {
   onDelete: (id: string) => void;
 }
 
-const priorityBadge: Record<TaskPriority, string> = {
+const priorityBadge: Record<string, string> = {
   low: "bg-emerald-100 text-emerald-900",
   medium: "bg-amber-100 text-amber-900",
   high: "bg-red-100 text-red-900",
 };
 
 // Garis warna di sisi kiri kartu (menandai prioritas tugas)
-const priorityBorder: Record<TaskPriority, string> = {
+const priorityBorder: Record<string, string> = {
   low: "border-l-emerald-500",
   medium: "border-l-amber-500",
   high: "border-l-red-600",
 };
 
 export default function TaskCard({ task, onEdit, onDelete }: TaskCardProps) {
+  const priority = "priority" in task && typeof task.priority === "string"
+    ? task.priority
+    : "medium";
+  const dueDate = "dueDate" in task && typeof task.dueDate === "string"
+    ? task.dueDate
+    : undefined;
 
 const isOverdue = (() => {
-  if (!task.dueDate || task.status === "done") return false;
-  const due = new Date(task.dueDate);
+  if (!dueDate || task.status === "done") return false;
+  const due = new Date(dueDate);
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   return due < today;
@@ -36,22 +42,22 @@ const isOverdue = (() => {
     <div
       draggable
       onDragStart={(e) => e.dataTransfer.setData("text/plain", task.id)}
-      className={`cursor-grab rounded-lg border-l-4 bg-white p-3 shadow-sm ring-1 ring-slate-200 transition hover:-translate-y-0.5 hover:shadow-md active:cursor-grabbing ${priorityBorder[task.priority]}`}
+      className={`cursor-grab rounded-lg border-l-4 bg-white p-3 shadow-sm ring-1 ring-slate-200 transition hover:-translate-y-0.5 hover:shadow-md active:cursor-grabbing ${priorityBorder[priority]}`}
     >
       <div className="mb-2 flex items-start justify-between gap-2">
         <h3 className="font-semibold text-slate-800">{task.title}</h3>
         <span
-          className={`rounded-full px-2 py-0.5 text-xs font-medium ${priorityBadge[task.priority]}`}
+          className={`rounded-full px-2 py-0.5 text-xs font-medium ${priorityBadge[priority]}`}
         >
-          {task.priority}
+          {priority}
         </span>
       </div>
 
-      {task.description && (
+      {"description" in task && typeof task.description === "string" && task.description && (
         <p className="mb-3 text-sm text-slate-600">{task.description}</p>
       )}
 
-{task.dueDate && (
+{dueDate && (
   <div className="mb-3 flex flex-wrap items-center gap-2">
     <p className="font-mono text-xs text-zinc-600">
       Tenggat:{" "}
@@ -59,7 +65,7 @@ const isOverdue = (() => {
         day: "numeric",
         month: "short",
         year: "numeric",
-      }).format(new Date(task.dueDate))}
+      }).format(new Date(dueDate))}
     </p>
     {isOverdue && (
       <span className="rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-semibold text-white">
