@@ -12,7 +12,7 @@ interface ColumnProps {
   onAdd: (status: TaskStatus) => void;
   onEdit: (task: Task) => void;
   onDelete: (id: string) => void;
-  onDropTask: (taskId: string, status: TaskStatus) => void;
+  onDropTask: (taskId: string, status: TaskStatus, targetIndex: number) => void;
 }
 
 // Satu objek berisi semua class warna per kolom
@@ -43,6 +43,22 @@ const columnTheme: Record<
   },
 };
 
+function getDropIndex(
+  e: React.DragEvent<HTMLElement>,
+  draggedId: string,
+): number {
+  const cards = Array.from(
+    e.currentTarget.querySelectorAll<HTMLElement>("[data-task-id]"),
+  ).filter((el) => el.dataset.taskId !== draggedId);
+
+  const index = cards.findIndex((el) => {
+    const box = el.getBoundingClientRect();
+    return e.clientY < box.top + box.height / 2;
+  });
+
+  return index === -1 ? cards.length : index; // -1 = taruh paling bawah
+}
+
 export default function Column({
   column,
   tasks,
@@ -53,6 +69,8 @@ export default function Column({
 }: ColumnProps) {
   const [isOver, setIsOver] = useState(false);
   const theme = columnTheme[column.id];
+
+  const sortedTasks = [...tasks].sort((a, b) => a.position - b.position);
 
   return (
     <section
@@ -65,7 +83,7 @@ export default function Column({
         e.preventDefault();
         setIsOver(false);
         const taskId = e.dataTransfer.getData("text/plain");
-        if (taskId) onDropTask(taskId, column.id);
+        if (taskId) onDropTask(taskId, column.id, getDropIndex(e, taskId));
       }}
       className={`flex min-h-75 flex-col rounded-xl border-t-4 p-3 shadow-sm transition-colors ${theme.top} ${
         isOver ? theme.bgOver : theme.bg
@@ -86,13 +104,10 @@ export default function Column({
       </div>
 
       <div className="flex flex-col gap-3">
-        {tasks.map((task) => (
-          <TaskCard
-            key={task.id}
-            task={task}
-            onEdit={onEdit}
-            onDelete={onDelete}
-          />
+         {sortedTasks.map((task) => (
+          <div key={task.id} data-task-id={task.id}>
+            <TaskCard task={task} onEdit={onEdit} onDelete={onDelete} />
+          </div>
         ))}
         {tasks.length === 0 && (
           <p className="py-6 text-center text-sm text-zinc-600">
