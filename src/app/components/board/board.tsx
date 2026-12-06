@@ -17,6 +17,11 @@ import { columns } from "../../lib/dummy-data";
 import Button from "../../ui/button";
 import Modal from "../../ui/modal";
 import Column from "./coloum";
+import {
+  calculatePosition,
+  isStrictlyIncreasing,
+  POSITION_GAP,
+} from "@/lib/positions";
 
 type FormSubmitState = "idle" | "loading" | "success" | "error";
 
@@ -369,9 +374,34 @@ export default function Board() {
     await deleteTask(id);
   };
 
-  const handleDropTask = async (taskId: string, status: TaskStatus) => {
-    await updateTask(taskId, { status });
-  };
+ const handleDropTask = (
+  taskId: string,
+  status: TaskStatus,
+  targetIndex: number,
+) => {
+   const column = tasks
+    .filter((t) => t.status === status && t.id !== taskId)
+    .sort((a, b) => a.position - b.position);
+  const position = isStrictlyIncreasing(column)
+    ? calculatePosition(column, targetIndex)
+    : null;
+
+  if (position !== null) {
+    updateTask(taskId, { status, position });
+    return;
+  }
+ const orderedIds = column.map((t) => t.id);
+  orderedIds.splice(targetIndex, 0, taskId);
+
+  orderedIds.forEach((id, i) => {
+    const newPos = (i + 1) * POSITION_GAP;
+    if (id === taskId) {
+      updateTask(id, { status, position: newPos });
+    } else if (column.find((t) => t.id === id)?.position !== newPos) {
+      updateTask(id, { position: newPos });
+    }
+  });
+};
 
   const visibleTasks = tasks.filter((t) =>
     t.title.toLowerCase().includes(query.toLowerCase()),
@@ -400,9 +430,9 @@ export default function Board() {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Cari task..."
-          className="min-h-[44px] w-full rounded-lg border border-zinc-400 bg-white px-3.5 py-2 text-sm text-zinc-900 shadow-xs focus:border-[#c2410c] sm:max-w-md"
+          className="min-h-11 w-full rounded-lg border border-zinc-400 bg-white px-3.5 py-2 text-sm text-zinc-900 shadow-xs focus:border-[#c2410c] sm:max-w-md"
         />
-        <Button className="min-h-[44px]" onClick={() => openAddModal("todo")}>
+        <Button className="min-h-11" onClick={() => openAddModal("todo")}>
           + Task Baru
         </Button>
       </div>
@@ -420,7 +450,7 @@ export default function Board() {
             {errorStatus === 401 ? (
               <Link
                 href="/login"
-                className="inline-flex min-h-[36px] items-center rounded-lg bg-red-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-800"
+                className="inline-flex min-h-9 items-center rounded-lg bg-red-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-800"
               >
                 Masuk ulang
               </Link>
@@ -428,7 +458,7 @@ export default function Board() {
               <button
                 type="button"
                 onClick={() => void fetchTasks()}
-                className="inline-flex min-h-[36px] items-center rounded-lg bg-red-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-800"
+                className="inline-flex min-h-9 items-center rounded-lg bg-red-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-800"
               >
                 Coba lagi
               </button>
@@ -436,7 +466,7 @@ export default function Board() {
             <button
               type="button"
               onClick={clearError}
-              className="inline-flex min-h-[36px] items-center rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-medium text-red-800 hover:bg-red-100"
+              className="inline-flex min-h-9 items-center rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-medium text-red-800 hover:bg-red-100"
             >
               Tutup
             </button>
@@ -474,7 +504,7 @@ export default function Board() {
               column={column}
               tasks={visibleTasks.filter((t) => t.status === column.id)}
               onAdd={openAddModal}
-              onEdit={openEditModal}
+              onEdit={(task) => openEditModal(task as Task)}
               onDelete={handleDelete}
               onDropTask={handleDropTask}
             />
