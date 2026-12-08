@@ -110,6 +110,7 @@ export const createTaskSchema = baseTaskInsertSchema
     status: taskStatusSchema.default("todo"),
     priority: taskPrioritySchema.default("medium"),
     dueDate: dueDateInputSchema,
+    boardId: z.string().uuid().optional(),
   });
 
 export const taskFormSchema = z.object({
