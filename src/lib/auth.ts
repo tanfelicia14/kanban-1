@@ -18,7 +18,7 @@ export const configuredSocialProviders = {
 };
 
 export const auth = betterAuth({
-  appName: "Lajur",
+  appName: "Deftly",
   baseURL: appUrl,
   secret: serverEnv.BETTER_AUTH_SECRET,
   database: drizzleAdapter(db, {

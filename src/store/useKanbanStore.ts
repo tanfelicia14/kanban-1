@@ -9,14 +9,22 @@ import {
   type ApiErrorResponse,
 } from "@/schemas/common";
 import {
+  aiBreakdownSchema,
   taskResponseSchema,
   tasksListResponseSchema,
+  type AiBreakdownItem,
   type CreateTaskInput,
   type Task,
   type UpdateTaskInput,
 } from "@/schemas/task";
 
 type Board = z.infer<typeof boardResponseSchema>;
+
+export type AiStatus = "idle" | "loading" | "error" | "saved";
+
+export interface AiPreviewItem extends AiBreakdownItem {
+  selected: boolean;
+}
 
 export interface ActionResult {
   ok: boolean;
@@ -33,6 +41,9 @@ interface KanbanStore {
   isLoading: boolean;
   error: string | null;
   errorStatus: number | null;
+  aiPreview: AiPreviewItem[];
+  aiStatus: AiStatus;
+  aiError: string | null;
   fetchBoards: () => Promise<void>;
   selectBoard: (id: string) => Promise<void>;
   createBoard: (title: string) => Promise<ActionResult>;
@@ -40,8 +51,25 @@ interface KanbanStore {
   addTask: (input: CreateTaskInput) => Promise<ActionResult>;
   updateTask: (id: string, input: UpdateTaskInput) => Promise<ActionResult>;
   deleteTask: (id: string) => Promise<ActionResult>;
+  requestBreakdown: (prompt: string) => Promise<ActionResult>;
+  updatePreviewItem: (
+    index: number,
+    patch: Partial<AiBreakdownItem>,
+  ) => void;
+  removePreviewItem: (index: number) => void;
+  togglePreviewItem: (index: number) => void;
+  saveBreakdown: () => Promise<ActionResult>;
+  resetAiBreakdown: () => void;
   clearError: () => void;
   reset: () => void;
+}
+
+function mapAiHttpError(status: number, fallback: string): string {
+  if (status === 401) return "Sesi berakhir. Silakan masuk ulang.";
+  if (status === 404) return "Layanan pemecah tugas AI belum tersedia.";
+  if (status === 429)
+    return "Terlalu banyak permintaan AI. Tunggu sebentar lalu coba lagi.";
+  return fallback;
 }
 
 async function parseErrorResponse(
@@ -68,8 +96,14 @@ export const useKanbanStore = create<KanbanStore>((set, get) => ({
   isLoading: false,
   error: null,
   errorStatus: null,
+  aiPreview: [],
+  aiStatus: "idle",
+  aiError: null,
 
   clearError: () => set({ error: null, errorStatus: null }),
+
+  resetAiBreakdown: () =>
+    set({ aiPreview: [], aiStatus: "idle", aiError: null }),
 
   reset: () =>
     set({
@@ -80,6 +114,9 @@ export const useKanbanStore = create<KanbanStore>((set, get) => ({
       isLoading: false,
       error: null,
       errorStatus: null,
+      aiPreview: [],
+      aiStatus: "idle",
+      aiError: null,
     }),
 
   fetchBoards: async () => {
@@ -266,7 +303,44 @@ export const useKanbanStore = create<KanbanStore>((set, get) => ({
   },
 
   updateTask: async (id, input) => {
-    set({ error: null, errorStatus: null });
+    const previousTasks = get().tasks;
+    set((state) => ({
+      error: null,
+      errorStatus: null,
+      tasks: state.tasks.map((task) =>
+        task.id === id
+          ? {
+              ...task,
+              ...(input.title !== undefined ? { title: input.title } : {}),
+              ...(input.description !== undefined
+                ? { description: input.description }
+                : {}),
+              ...(input.status !== undefined ? { status: input.status } : {}),
+              ...(input.priority !== undefined
+                ? { priority: input.priority }
+                : {}),
+              ...(input.dueDate !== undefined
+                ? {
+                    dueDate:
+                      input.dueDate instanceof Date
+                        ? input.dueDate.toISOString()
+                        : input.dueDate,
+                  }
+                : {}),
+              ...(input.assignee !== undefined
+                ? { assignee: input.assignee }
+                : {}),
+              ...(input.isInnovation !== undefined
+                ? { isInnovation: input.isInnovation }
+                : {}),
+              ...(input.position !== undefined
+                ? { position: input.position }
+                : {}),
+            }
+          : task,
+      ),
+    }));
+
     try {
       const res = await fetch(`/api/tasks/${id}`, {
         method: "PATCH",
@@ -276,7 +350,11 @@ export const useKanbanStore = create<KanbanStore>((set, get) => ({
 
       if (!res.ok) {
         const err = await parseErrorResponse(res, "Gagal memperbarui task.");
-        set({ error: err.error, errorStatus: res.status });
+        set({
+          tasks: previousTasks,
+          error: err.error,
+          errorStatus: res.status,
+        });
         return {
           ok: false,
           error: err.error,
@@ -289,7 +367,7 @@ export const useKanbanStore = create<KanbanStore>((set, get) => ({
       const parsed = taskResponseSchema.safeParse(raw);
       if (!parsed.success) {
         const message = "Respons pembaruan task tidak valid.";
-        set({ error: message, errorStatus: 500 });
+        set({ tasks: previousTasks, error: message, errorStatus: 500 });
         return { ok: false, error: message, status: 500 };
       }
 
@@ -299,7 +377,7 @@ export const useKanbanStore = create<KanbanStore>((set, get) => ({
       return { ok: true };
     } catch {
       const message = "Tidak bisa terhubung ke server. Perubahan gagal disimpan.";
-      set({ error: message, errorStatus: 0 });
+      set({ tasks: previousTasks, error: message, errorStatus: 0 });
       return { ok: false, error: message, status: 0 };
     }
   },
@@ -327,6 +405,143 @@ export const useKanbanStore = create<KanbanStore>((set, get) => ({
     } catch {
       const message = "Tidak bisa terhubung ke server. Task gagal dihapus.";
       set({ error: message, errorStatus: 0 });
+      return { ok: false, error: message, status: 0 };
+    }
+  },
+
+  requestBreakdown: async (prompt) => {
+    const trimmed = prompt.trim();
+    if (!trimmed) {
+      const message = "Deskripsi tugas wajib diisi.";
+      set({ aiStatus: "error", aiError: message });
+      return { ok: false, error: message, status: 400 };
+    }
+
+    set({ aiStatus: "loading", aiError: null });
+    try {
+      const res = await fetch("/api/ai/breakdown", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: trimmed }),
+      });
+
+      if (!res.ok) {
+        const err = await parseErrorResponse(
+          res,
+          mapAiHttpError(res.status, "Gagal memecah tugas dengan AI."),
+        );
+        const message =
+          res.status === 401 || res.status === 404 || res.status === 429
+            ? mapAiHttpError(res.status, err.error)
+            : err.error;
+        set({ aiStatus: "error", aiError: message });
+        return {
+          ok: false,
+          error: message,
+          fieldErrors: err.fieldErrors,
+          status: res.status,
+        };
+      }
+
+      const raw: unknown = await res.json();
+      const parsed = aiBreakdownSchema.safeParse(raw);
+      if (!parsed.success) {
+        const message = "Format hasil pemecahan AI tidak valid.";
+        set({ aiStatus: "error", aiError: message });
+        return { ok: false, error: message, status: 500 };
+      }
+
+      set({
+        aiPreview: parsed.data.tasks.map((item) => ({
+          ...item,
+          selected: true,
+        })),
+        aiStatus: "idle",
+        aiError: null,
+      });
+      return { ok: true };
+    } catch {
+      const message =
+        "Tidak bisa terhubung ke server. Periksa koneksi lalu coba lagi.";
+      set({ aiStatus: "error", aiError: message });
+      return { ok: false, error: message, status: 0 };
+    }
+  },
+
+  updatePreviewItem: (index, patch) =>
+    set((state) => ({
+      aiPreview: state.aiPreview.map((item, i) =>
+        i === index ? { ...item, ...patch } : item,
+      ),
+    })),
+
+  removePreviewItem: (index) =>
+    set((state) => ({
+      aiPreview: state.aiPreview.filter((_, i) => i !== index),
+    })),
+
+  togglePreviewItem: (index) =>
+    set((state) => ({
+      aiPreview: state.aiPreview.map((item, i) =>
+        i === index ? { ...item, selected: !item.selected } : item,
+      ),
+    })),
+
+  saveBreakdown: async () => {
+    const boardId = get().activeBoardId;
+    if (!boardId) {
+      const message = "Belum ada board aktif.";
+      set({ aiStatus: "error", aiError: message });
+      return { ok: false, error: message, status: 400 };
+    }
+
+    const selectedItems = get().aiPreview.filter((item) => item.selected);
+    if (selectedItems.length === 0) {
+      const message = "Pilih minimal satu sub-task untuk disimpan.";
+      set({ aiStatus: "error", aiError: message });
+      return { ok: false, error: message, status: 400 };
+    }
+
+    set({ aiStatus: "loading", aiError: null });
+    try {
+      const res = await fetch("/api/ai/breakdown/save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          boardId,
+          tasks: selectedItems.map(({ title, description, priority }) => ({
+            title,
+            description,
+            priority,
+          })),
+        }),
+      });
+
+      if (!res.ok) {
+        const err = await parseErrorResponse(
+          res,
+          mapAiHttpError(res.status, "Gagal menyimpan sub-task ke papan."),
+        );
+        const message =
+          res.status === 401 || res.status === 404 || res.status === 429
+            ? mapAiHttpError(res.status, err.error)
+            : err.error;
+        set({ aiStatus: "error", aiError: message });
+        return {
+          ok: false,
+          error: message,
+          fieldErrors: err.fieldErrors,
+          status: res.status,
+        };
+      }
+
+      set({ aiStatus: "saved", aiError: null });
+      await get().fetchTasks();
+      return { ok: true };
+    } catch {
+      const message =
+        "Tidak bisa terhubung ke server. Sub-task belum tersimpan.";
+      set({ aiStatus: "error", aiError: message });
       return { ok: false, error: message, status: 0 };
     }
   },

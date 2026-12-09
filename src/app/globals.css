@@ -1,10 +1,10 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f7f5f0;
-  --foreground: #18181b;
-  --accent: #c2410c;
-  --accent-hover: #9a3412;
+  --background: #f3f2ee;
+  --foreground: #111113;
+  --accent: #1d4ed8;
+  --accent-hover: #1e40af;
   --font-jakarta: "Plus Jakarta Sans Variable", ui-sans-serif, system-ui, sans-serif;
   --font-jetbrains: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, monospace;
 }
@@ -22,7 +22,9 @@ body {
   font-family: var(--font-jakarta);
 }
 
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
 }

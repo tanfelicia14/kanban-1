@@ -9,10 +9,16 @@ import { tasks } from "@/db/schema";
 export const TASK_TITLE_MIN = 1;
 export const TASK_TITLE_MAX = 120;
 export const TASK_DESCRIPTION_MAX = 1000;
+export const TASK_ASSIGNEE_MAX = 60;
 export const AI_BREAKDOWN_MIN_ITEMS = 1;
 export const AI_BREAKDOWN_MAX_ITEMS = 10;
 
-export const taskStatusValues = ["todo", "in-progress", "done"] as const;
+export const taskStatusValues = [
+  "backlog",
+  "todo",
+  "in-progress",
+  "done",
+] as const;
 export const taskPriorityValues = ["low", "medium", "high"] as const;
 
 export const taskStatusSchema = z.enum(taskStatusValues);
@@ -47,6 +53,21 @@ const dueDateInputSchema = z
     { message: "Tanggal tenggat tidak valid." },
   );
 
+const assigneeInputSchema = z
+  .union([z.string(), z.null()])
+  .optional()
+  .transform((val) => {
+    if (val === undefined) return undefined;
+    if (val === null) return null;
+    const trimmed = val.trim();
+    return trimmed === "" ? null : trimmed;
+  })
+  .refine(
+    (val) =>
+      val === undefined || val === null || val.length <= TASK_ASSIGNEE_MAX,
+    { message: `Penanggung jawab maksimal ${TASK_ASSIGNEE_MAX} karakter.` },
+  );
+
 const baseTaskSelectSchema = createSelectSchema(tasks, {
   status: taskStatusSchema,
   priority: taskPrioritySchema,
@@ -64,6 +85,8 @@ export const taskResponseSchema = baseTaskSelectSchema.pick({
   status: true,
   priority: true,
   dueDate: true,
+  assignee: true,
+  isInnovation: true,
   position: true,
   createdAt: true,
   updatedAt: true,
@@ -110,6 +133,8 @@ export const createTaskSchema = baseTaskInsertSchema
     status: taskStatusSchema.default("todo"),
     priority: taskPrioritySchema.default("medium"),
     dueDate: dueDateInputSchema,
+    assignee: assigneeInputSchema,
+    isInnovation: z.boolean().optional().default(false),
     boardId: z.string().uuid().optional(),
   });
 
@@ -134,6 +159,14 @@ export const taskFormSchema = z.object({
       (val) => val === "" || !Number.isNaN(Date.parse(val)),
       "Tanggal tenggat tidak valid.",
     ),
+  assignee: z
+    .string()
+    .trim()
+    .max(
+      TASK_ASSIGNEE_MAX,
+      `Penanggung jawab maksimal ${TASK_ASSIGNEE_MAX} karakter.`,
+    ),
+  isInnovation: z.boolean(),
 });
 
 const baseTaskUpdateSchema = createUpdateSchema(tasks, {
@@ -166,6 +199,8 @@ export const updateTaskSchema = baseTaskUpdateSchema
   .partial()
   .extend({
     dueDate: dueDateInputSchema,
+    assignee: assigneeInputSchema,
+    isInnovation: z.boolean().optional(),
   })
   .refine((data) => Object.values(data).some((val) => val !== undefined), {
     message: "Minimal satu field harus dikirim untuk memperbarui task.",

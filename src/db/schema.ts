@@ -99,6 +99,7 @@ export const boards = pgTable(
 );
 
 export const taskStatusEnum = pgEnum("task_status", [
+  "backlog",
   "todo",
   "in-progress",
   "done",
@@ -127,6 +128,8 @@ export const tasks = pgTable(
     status: taskStatusEnum("status").default("todo").notNull(),
     priority: taskPriorityEnum("priority").default("medium").notNull(),
     dueDate: timestamp("due_date"),
+    assignee: text("assignee"),
+    isInnovation: boolean("is_innovation").default(false).notNull(),
     position: integer("position").default(0).notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")

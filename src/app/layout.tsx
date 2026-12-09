@@ -4,7 +4,7 @@ import "@fontsource-variable/jetbrains-mono";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Lajur | Papan Kanban Tim",
+  title: "Deftly | Papan Kanban Tim",
   description:
     "Atur prioritas kerja, pantau progres tiap lajur, dan simpan tugas tim dalam satu ruang.",
 };
@@ -16,7 +16,7 @@ export default function RootLayout({
     <html lang="id" suppressHydrationWarning>
       <body
         suppressHydrationWarning
-        className="min-h-screen bg-[#f7f5f0] text-zinc-900 antialiased"
+        className="min-h-screen bg-[#f3f2ee] text-zinc-900 antialiased"
       >
         {children}
       </body>

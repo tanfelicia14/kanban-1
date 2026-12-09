@@ -29,7 +29,7 @@ export default function LajurLogo({
         <rect x="23.5" y="8" width="5.5" height="17" rx="2" fill="#A1A1AA" />
       </svg>
       <span className={`text-xl font-bold tracking-tight ${textColor}`}>
-        Lajur
+        Deftly
       </span>
     </span>
   );

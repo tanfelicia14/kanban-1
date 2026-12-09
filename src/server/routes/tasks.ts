@@ -133,6 +133,8 @@ taskRoutes.post(
         status: input.status,
         priority: input.priority,
         dueDate: input.dueDate ? new Date(input.dueDate) : null,
+        assignee: input.assignee ?? null,
+        isInnovation: input.isInnovation,
         position,
       })
       .returning();
@@ -158,6 +160,10 @@ async function handleTaskUpdate(
       ...(input.position !== undefined ? { position: input.position } : {}),
       ...(input.dueDate !== undefined
         ? { dueDate: input.dueDate ? new Date(input.dueDate) : null }
+        : {}),
+      ...(input.assignee !== undefined ? { assignee: input.assignee } : {}),
+      ...(input.isInnovation !== undefined
+        ? { isInnovation: input.isInnovation }
         : {}),
     })
     .where(and(eq(tasks.id, id), eq(tasks.userId, userId)))
