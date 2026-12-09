@@ -34,8 +34,9 @@ export const auth = betterAuth({
   account: {
     accountLinking: {
       enabled: true,
+      trustedProviders: ["google", "github"],
       disableImplicitLinking: false,
-      requireLocalEmailVerified: true,
+      requireLocalEmailVerified: false,
       allowDifferentEmails: false,
     },
   },
