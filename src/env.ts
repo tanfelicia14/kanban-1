@@ -50,6 +50,11 @@ export const serverEnvSchema = z
     GITHUB_CLIENT_SECRET: z.string().trim().optional().default(""),
     FACEBOOK_CLIENT_ID: z.string().trim().optional().default(""),
     FACEBOOK_CLIENT_SECRET: z.string().trim().optional().default(""),
+    AI_PROVIDER: z.string().trim().optional().default(""),
+    AI_API_KEY: z.string().trim().optional().default(""),
+    AI_MODEL: z.string().trim().optional().default(""),
+    AI_BASE_URL: optionalUrlSchema,
+    SEKAI_API_KEY: z.string().trim().optional().default(""),
   })
   .superRefine((data, ctx) => {
     const pairs: Array<[keyof typeof data, keyof typeof data, string]> = [
@@ -135,6 +140,11 @@ function parseServerEnv(): ServerEnv {
         GITHUB_CLIENT_SECRET: process.env.GITHUB_CLIENT_SECRET ?? "",
         FACEBOOK_CLIENT_ID: process.env.FACEBOOK_CLIENT_ID ?? "",
         FACEBOOK_CLIENT_SECRET: process.env.FACEBOOK_CLIENT_SECRET ?? "",
+        AI_PROVIDER: process.env.AI_PROVIDER ?? "",
+        AI_API_KEY: process.env.AI_API_KEY ?? "",
+        AI_MODEL: process.env.AI_MODEL ?? "",
+        AI_BASE_URL: process.env.AI_BASE_URL ?? "",
+        SEKAI_API_KEY: process.env.SEKAI_API_KEY ?? "",
       };
     }
 

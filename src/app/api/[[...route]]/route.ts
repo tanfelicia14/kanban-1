@@ -7,6 +7,7 @@ import { auth, configuredSocialProviders } from "@/lib/auth";
 import { checkAuthRateLimit } from "@/lib/ratelimit";
 import { providersResponseSchema } from "@/schemas/auth";
 import { apiErrorResponseSchema } from "@/schemas/common";
+import aiRoutes from "@/server/routes/ai";
 import boardRoutes from "@/server/routes/boards";
 import taskRoutes from "@/server/routes/tasks";
 
@@ -93,6 +94,7 @@ app.get("/providers", (c) => {
 
 app.all("/auth/*", (c) => auth.handler(c.req.raw));
 
+app.route("/ai", aiRoutes);
 app.route("/boards", boardRoutes);
 app.route("/tasks", taskRoutes);
 

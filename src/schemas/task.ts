@@ -4,12 +4,15 @@ import {
   createUpdateSchema,
 } from "drizzle-zod";
 import { z } from "zod";
+import { boardResponseSchema } from "@/schemas/board";
 import { tasks } from "@/db/schema";
 
 export const TASK_TITLE_MIN = 1;
 export const TASK_TITLE_MAX = 120;
 export const TASK_DESCRIPTION_MAX = 1000;
 export const TASK_ASSIGNEE_MAX = 60;
+export const AI_PROMPT_MIN = 3;
+export const AI_PROMPT_MAX = 300;
 export const AI_BREAKDOWN_MIN_ITEMS = 1;
 export const AI_BREAKDOWN_MAX_ITEMS = 10;
 
@@ -237,6 +240,20 @@ export const aiBreakdownItemSchema = z.object({
     .optional()
     .default(""),
   priority: taskPrioritySchema.default("medium"),
+  assignee: assigneeInputSchema.default(null),
+  isInnovation: z.boolean().optional().default(false),
+});
+
+export const aiBreakdownRequestSchema = z.object({
+  prompt: z
+    .string()
+    .trim()
+    .min(AI_PROMPT_MIN, "Tuliskan tugas minimal 3 karakter.")
+    .max(
+      AI_PROMPT_MAX,
+      `Deskripsi tugas maksimal ${AI_PROMPT_MAX} karakter.`,
+    ),
+  members: z.string().trim().max(200).optional().default(""),
 });
 
 export const aiBreakdownSchema = z.object({
@@ -247,6 +264,22 @@ export const aiBreakdownSchema = z.object({
       AI_BREAKDOWN_MAX_ITEMS,
       `Maksimal ${AI_BREAKDOWN_MAX_ITEMS} task per breakdown.`,
     ),
+});
+
+export const aiBreakdownSaveSchema = aiBreakdownSchema.extend({
+  boardId: z.string().uuid("Board ID tidak valid.").optional(),
+  targetStatus: z.enum(["backlog", "todo"]).optional().default("todo"),
+  newBoardTitle: z
+    .string()
+    .trim()
+    .min(1, "Nama papan baru wajib diisi.")
+    .max(80, "Nama papan maksimal 80 karakter.")
+    .optional(),
+});
+
+export const aiBreakdownSaveResponseSchema = z.object({
+  board: boardResponseSchema.optional(),
+  tasks: tasksListResponseSchema,
 });
 
 export type TaskStatus = z.infer<typeof taskStatusSchema>;
