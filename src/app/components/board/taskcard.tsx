@@ -3,7 +3,7 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { motion, useReducedMotion } from "motion/react";
-import { Calendar, Pencil, Trash2, User } from "lucide-react";
+import { Calendar, GripVertical, Pencil, Trash2, User } from "lucide-react";
 import type { Task, TaskPriority, TaskStatus } from "@/types/task";
 
 interface TaskCardProps {
@@ -120,13 +120,22 @@ export default function TaskCard({
         }}
         whileHover={shouldReduceMotion || isOverlay ? undefined : { y: -2 }}
         transition={cardTransition}
-        {...(isOverlay ? {} : attributes)}
-        {...(isOverlay ? {} : listeners)}
-        className={`cursor-grab touch-none rounded-lg border border-zinc-300 bg-white p-3.5 transition-colors hover:border-zinc-500 active:cursor-grabbing ${
+        onPointerDown={
+          isOverlay
+            ? undefined
+            : (e) => {
+                (
+                  listeners?.onPointerDown as
+                    | React.PointerEventHandler<HTMLElement>
+                    | undefined
+                )?.(e);
+              }
+        }
+        className={`cursor-grab touch-none rounded-xl border border-[#d8d4ca] bg-white p-3.5 transition-colors hover:border-zinc-500 active:cursor-grabbing ${
           task.isInnovation ? "border-l-4 border-l-[#c2410c]" : ""
         }`}
       >
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5">
+        <div className="mb-2 flex items-start justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <span
               className={`inline-flex items-center rounded-sm px-2 py-0.5 text-[11px] font-semibold ${priority.badgeClass}`}
@@ -138,11 +147,22 @@ export default function TaskCard({
                 Inovasi utama
               </span>
             )}
+            {overdue && (
+              <span className="inline-flex items-center rounded-sm border border-red-300 bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-800">
+                Terlambat
+              </span>
+            )}
           </div>
-          {overdue && (
-            <span className="inline-flex items-center rounded-sm border border-red-300 bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-800">
-              Terlambat
-            </span>
+          {!isOverlay && (
+            <button
+              type="button"
+              aria-label={`Seret ${task.title}`}
+              {...attributes}
+              {...listeners}
+              className="-mt-0.5 -mr-1 inline-flex h-7 w-7 shrink-0 cursor-grab items-center justify-center rounded-md text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 active:cursor-grabbing"
+            >
+              <GripVertical className="h-4 w-4" aria-hidden="true" />
+            </button>
           )}
         </div>
 
@@ -185,7 +205,7 @@ export default function TaskCard({
                 type="button"
                 onClick={() => onMoveStatus(task.id, move.status)}
                 aria-label={`Pindahkan ${task.title} ke ${move.label}`}
-                className="inline-flex min-h-[44px] cursor-pointer items-center rounded-md border border-zinc-300 bg-[#f3f2ee] px-2.5 py-1 text-xs font-medium text-zinc-800 transition-colors hover:border-zinc-500 hover:bg-zinc-200/70 sm:min-h-[34px]"
+                className="inline-flex min-h-[44px] cursor-pointer items-center rounded-md border border-zinc-300 bg-[#f3f2ee] px-2.5 py-1 text-xs font-medium text-zinc-800 transition-all duration-150 hover:border-zinc-500 hover:bg-zinc-200/70 active:scale-[0.95] sm:min-h-[34px]"
               >
                 {move.label}
               </button>
@@ -197,7 +217,7 @@ export default function TaskCard({
               type="button"
               onClick={() => onEdit(task)}
               aria-label={`Edit ${task.title}`}
-              className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-md border border-zinc-300 bg-white px-2.5 py-1 text-xs font-medium text-zinc-800 transition-colors hover:bg-zinc-100 sm:min-h-[34px]"
+              className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-md border border-zinc-300 bg-white px-2.5 py-1 text-xs font-medium text-zinc-800 transition-all duration-150 hover:bg-zinc-100 active:scale-[0.95] sm:min-h-[34px]"
             >
               <Pencil className="h-3 w-3" aria-hidden="true" />
               <span>Edit</span>
@@ -206,7 +226,7 @@ export default function TaskCard({
               type="button"
               onClick={() => onDelete(task.id)}
               aria-label={`Hapus ${task.title}`}
-              className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-md border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-800 transition-colors hover:bg-red-100 sm:min-h-[34px]"
+              className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-md border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-800 transition-all duration-150 hover:bg-red-100 active:scale-[0.95] sm:min-h-[34px]"
             >
               <Trash2 className="h-3 w-3" aria-hidden="true" />
               <span>Hapus</span>

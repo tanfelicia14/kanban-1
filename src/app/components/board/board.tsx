@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -18,14 +18,13 @@ import {
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
-import { LayoutGroup, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
 import {
   AlertCircle,
-  Check,
   Loader2,
-  Plus,
   RotateCcw,
   Search,
+  Sparkles,
   X,
 } from "lucide-react";
 import {
@@ -38,8 +37,11 @@ import {
 } from "@/schemas/task";
 import { useKanbanStore, type ActionResult } from "@/store/useKanbanStore";
 import { columns } from "../../lib/dummy-data";
+import { aiSparkleLottie, successCheckLottie } from "../../lib/lottie-animations";
 import Button from "../../ui/button";
+import LottieIcon from "../../ui/lottie-icon";
 import Modal from "../../ui/modal";
+import AiBreakdownModal from "./ai-breakdown-modal";
 import Column from "./coloum";
 import {
   calculatePosition,
@@ -164,20 +166,29 @@ function TaskForm({
     "min-h-[44px] w-full rounded-lg border border-zinc-500 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-[#1d4ed8] focus-visible:outline-2 focus-visible:outline-[#1d4ed8]";
 
   return (
-    <form
+    <motion.form
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
       onSubmit={handleSubmit(onValidSubmit, onInvalidSubmit)}
       noValidate
       className="flex flex-col gap-3"
     >
-      {serverError && (
-        <div
-          role="alert"
-          className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800"
-        >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-700" />
-          <span>{serverError}</span>
-        </div>
-      )}
+      <AnimatePresence>
+        {serverError && (
+          <motion.div
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.16 }}
+            role="alert"
+            className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-700" />
+            <span>{serverError}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <div>
         <label
@@ -368,7 +379,11 @@ function TaskForm({
               </span>
             ) : submitState === "success" ? (
               <span className="inline-flex items-center gap-1.5">
-                <Check className="h-4 w-4" aria-hidden="true" />
+                <LottieIcon
+                  animationData={successCheckLottie}
+                  loop={false}
+                  className="h-4 w-4"
+                />
                 <span>Tersimpan</span>
               </span>
             ) : initial ? (
@@ -379,7 +394,7 @@ function TaskForm({
           </Button>
         </div>
       </div>
-    </form>
+    </motion.form>
   );
 }
 
@@ -395,6 +410,7 @@ export default function Board() {
   const shouldReduceMotion = useReducedMotion();
   const {
     tasks,
+    isBoardsLoading,
     isLoading,
     error,
     errorStatus,
@@ -410,9 +426,13 @@ export default function Board() {
   const [query, setQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState<BoardFilter>("all");
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isAiModalOpen, setIsAiModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [targetStatus, setTargetStatus] = useState<TaskStatus>("todo");
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+  const [activeMobileLane, setActiveMobileLane] =
+    useState<TaskStatus>("backlog");
+  const mobileBoardRef = useRef<HTMLDivElement>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -560,12 +580,50 @@ export default function Board() {
     ? (tasks.find((t) => t.id === activeTaskId) ?? null)
     : null;
 
+  const jumpToMobileLane = (status: TaskStatus, title: string) => {
+    setActiveMobileLane(status);
+    const container = mobileBoardRef.current;
+    if (!container) return;
+    const target = container.querySelector<HTMLElement>(
+      `[aria-label="Lajur ${title}"]`,
+    );
+    if (target) {
+      target.scrollIntoView({
+        behavior: shouldReduceMotion ? "auto" : "smooth",
+        inline: "start",
+        block: "nearest",
+      });
+    }
+  };
+
+  const handleMobileBoardScroll = () => {
+    const container = mobileBoardRef.current;
+    if (!container) return;
+    const containerLeft = container.getBoundingClientRect().left;
+    let closestStatus: TaskStatus = "backlog";
+    let minDistance = Number.POSITIVE_INFINITY;
+
+    for (const column of columns) {
+      const el = container.querySelector<HTMLElement>(
+        `[aria-label="Lajur ${column.title}"]`,
+      );
+      if (!el) continue;
+      const dist = Math.abs(el.getBoundingClientRect().left - containerLeft);
+      if (dist < minDistance) {
+        minDistance = dist;
+        closestStatus = column.id;
+      }
+    }
+    setActiveMobileLane(closestStatus);
+  };
+
   const totalTasks = tasks.length;
   const backlogCount = tasks.filter((t) => t.status === "backlog").length;
   const todoCount = tasks.filter((t) => t.status === "todo").length;
   const inProgressCount = tasks.filter((t) => t.status === "in-progress").length;
   const doneCount = tasks.filter((t) => t.status === "done").length;
   const overdueCount = tasks.filter((t) => isTaskOverdue(t)).length;
+  const innovationCount = tasks.filter((t) => t.isInnovation).length;
 
   const donePct =
     totalTasks > 0 ? Math.round((doneCount / totalTasks) * 100) : 0;
@@ -594,187 +652,11 @@ export default function Board() {
     ? { duration: 0.2, ease: "easeOut" as const }
     : { type: "spring" as const, stiffness: 260, damping: 28 };
 
+  const showSkeleton =
+    !error && (isBoardsLoading || isLoading || activeBoardId === null);
+
   return (
-    <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
-      {/* Progress & Filter Workspace Header */}
-      <motion.section
-        initial={shouldReduceMotion ? false : { opacity: 0.92, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-        aria-label="Ringkasan progres dan kontrol papan"
-        className="mb-6 rounded-xl border border-[#d8d4ca] bg-white p-4 sm:p-5"
-      >
-        <div className="mb-4 border-b border-zinc-200 pb-4">
-          <BoardSwitcher />
-        </div>
-        <div className="flex flex-col gap-4 border-b border-zinc-200 pb-4 md:flex-row md:items-center md:justify-between">
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <div className="flex items-baseline gap-2.5">
-                <h1 className="text-base font-bold text-zinc-900">
-                  Progres papan
-                </h1>
-                <span className="text-xs font-medium text-zinc-600">
-                  {totalTasks === 0
-                    ? "Belum ada tugas"
-                    : `${doneCount} dari ${totalTasks} selesai`}
-                </span>
-              </div>
-              <span className="font-mono text-sm font-bold text-[#1d4ed8] tabular-nums">
-                {donePct}%
-              </span>
-            </div>
-
-            <div
-              role="progressbar"
-              aria-label="Persentase tugas selesai"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={donePct}
-              className="mt-2.5 flex h-2.5 w-full overflow-hidden rounded-sm bg-[#e6e3db]"
-            >
-              <motion.div
-                initial={false}
-                animate={{ width: `${doneWidth}%` }}
-                transition={progressTransition}
-                className="h-full bg-[#1d4ed8]"
-              />
-              <motion.div
-                initial={false}
-                animate={{ width: `${inProgressWidth}%` }}
-                transition={progressTransition}
-                className="h-full bg-zinc-400"
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-700">
-            <span className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 bg-[#f3f2ee] px-2.5 py-1 font-medium">
-              <span
-                aria-hidden="true"
-                className="h-2 w-2 rounded-xs bg-zinc-500"
-              />
-              Backlog: <strong className="tabular-nums">{backlogCount}</strong>
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 bg-[#f3f2ee] px-2.5 py-1 font-medium">
-              <span
-                aria-hidden="true"
-                className="h-2 w-2 rounded-xs bg-[#111113]"
-              />
-              To Do: <strong className="tabular-nums">{todoCount}</strong>
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 bg-[#f3f2ee] px-2.5 py-1 font-medium">
-              <span
-                aria-hidden="true"
-                className="h-2 w-2 rounded-xs bg-[#1d4ed8]"
-              />
-              Doing: <strong className="tabular-nums">{inProgressCount}</strong>
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 bg-[#f3f2ee] px-2.5 py-1 font-medium">
-              <span
-                aria-hidden="true"
-                className="h-2 w-2 rounded-xs bg-[#15803d]"
-              />
-              Done: <strong className="tabular-nums">{doneCount}</strong>
-            </span>
-            {overdueCount > 0 && (
-              <span className="inline-flex items-center rounded-md border border-red-300 bg-red-100 px-2.5 py-1 font-semibold text-red-800">
-                {overdueCount} terlambat
-              </span>
-            )}
-          </div>
-        </div>
-
-        <div className="mt-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-1 flex-col gap-3 sm:flex-row sm:items-center">
-            <div className="relative flex-1 sm:max-w-xs">
-              <Search
-                className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-500"
-                aria-hidden="true"
-              />
-              <input
-                type="text"
-                aria-label="Cari tugas"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Cari judul atau deskripsi..."
-                className="min-h-[44px] w-full rounded-lg border border-zinc-400 bg-white py-2 pr-10 pl-9 text-sm text-zinc-900 placeholder:text-zinc-500 focus:border-[#1d4ed8]"
-              />
-              {query.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setQuery("")}
-                  aria-label="Hapus pencarian"
-                  className="absolute top-1/2 right-0.5 flex h-11 w-11 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
-                >
-                  <X className="h-4 w-4" aria-hidden="true" />
-                </button>
-              )}
-            </div>
-
-            <LayoutGroup id="board-filters">
-              <div
-                role="group"
-                aria-label="Filter prioritas dan tenggat"
-                className="flex flex-wrap items-center gap-1.5 sm:gap-1 sm:rounded-lg sm:border sm:border-zinc-300 sm:bg-[#f3f2ee] sm:p-1"
-              >
-                {FILTER_OPTIONS.map((option) => {
-                  const active = activeFilter === option.id;
-                  return (
-                    <button
-                      key={option.id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => setActiveFilter(option.id)}
-                      className={`relative min-h-[40px] cursor-pointer rounded-md border px-3 py-1.5 text-xs font-semibold transition-colors sm:min-h-[36px] sm:border-0 ${
-                        active
-                          ? "border-[#111113] text-white"
-                          : "border-zinc-300 bg-[#f3f2ee] text-zinc-700 hover:text-zinc-900 sm:bg-transparent"
-                      }`}
-                    >
-                      {active && (
-                        <motion.span
-                          layoutId="board-filter-pill"
-                          transition={{
-                            type: "spring",
-                            stiffness: 420,
-                            damping: 32,
-                          }}
-                          className="absolute inset-0 rounded-md bg-[#111113]"
-                        />
-                      )}
-                      <span className="relative z-10">{option.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </LayoutGroup>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {hasActiveFilter && (
-              <button
-                type="button"
-                onClick={() => {
-                  setQuery("");
-                  setActiveFilter("all");
-                }}
-                className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-zinc-400 bg-white px-3 text-xs font-semibold text-zinc-800 transition-colors hover:bg-zinc-100"
-              >
-                Reset filter
-              </button>
-            )}
-            <Button
-              className="min-h-[44px] gap-1.5"
-              onClick={() => openAddModal("todo")}
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              <span>Task Baru</span>
-            </Button>
-          </div>
-        </div>
-      </motion.section>
-
+    <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6">
       {error && (
         <div
           role="alert"
@@ -814,66 +696,398 @@ export default function Board() {
         </div>
       )}
 
-      {isLoading ? (
-        <div
-          aria-busy="true"
-          aria-label="Memuat papan tugas"
-          className="grid grid-flow-col auto-cols-[minmax(260px,1fr)] gap-4 overflow-x-auto pb-2 lg:grid-flow-row lg:grid-cols-4 lg:overflow-visible lg:pb-0"
-        >
-          {columns.map((column) => (
-            <div
-              key={column.id}
-              className="flex min-h-[340px] animate-pulse flex-col rounded-xl border border-[#d8d4ca] bg-[#eae8e1] p-3.5"
-            >
-              <div className="mb-4 flex items-center justify-between border-b border-[#d8d4ca] pb-2.5">
-                <div className="h-5 w-28 rounded bg-zinc-300" />
-                <div className="h-8 w-20 rounded-lg bg-zinc-300" />
+      <AnimatePresence mode="wait" initial={false}>
+        {showSkeleton ? (
+          <motion.div
+            key="board-skeleton"
+            initial={false}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0, transition: { duration: 0.16, ease: "easeOut" } }}
+            aria-busy="true"
+            aria-label="Memuat papan tugas"
+          >
+            <div className="mb-5 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-12">
+              <div className="flex animate-pulse flex-col justify-between gap-3 rounded-2xl border border-[#d8d4ca] bg-white p-4 lg:col-span-5">
+                <div className="space-y-2">
+                  <div className="h-3 w-20 rounded bg-zinc-200" />
+                  <div className="h-10 w-full rounded-xl bg-zinc-200" />
+                </div>
+                <div className="flex gap-2">
+                  <div className="h-10 flex-1 rounded-xl bg-zinc-200" />
+                  <div className="h-10 w-20 rounded-xl bg-zinc-200" />
+                </div>
               </div>
-              <div className="flex flex-col gap-2.5">
-                <div className="h-24 rounded-lg border border-zinc-300 bg-white p-3" />
-                <div className="h-24 rounded-lg border border-zinc-300 bg-white p-3" />
+
+              <div className="flex animate-pulse flex-col justify-between gap-3 rounded-2xl border border-[#d8d4ca] bg-white p-4 lg:col-span-4">
+                <div className="flex items-start justify-between">
+                  <div className="space-y-2">
+                    <div className="h-3 w-24 rounded bg-zinc-200" />
+                    <div className="h-4 w-32 rounded bg-zinc-200" />
+                  </div>
+                  <div className="h-7 w-12 rounded bg-zinc-200" />
+                </div>
+                <div className="h-2.5 w-full rounded-full bg-zinc-200" />
+                <div className="grid grid-cols-4 gap-1.5">
+                  <div className="h-10 rounded-lg bg-zinc-200" />
+                  <div className="h-10 rounded-lg bg-zinc-200" />
+                  <div className="h-10 rounded-lg bg-zinc-200" />
+                  <div className="h-10 rounded-lg bg-zinc-200" />
+                </div>
+              </div>
+
+              <div className="flex animate-pulse flex-col justify-between gap-3 rounded-2xl border border-[#d8d4ca] bg-white p-4 md:col-span-2 lg:col-span-3">
+                <div className="space-y-2">
+                  <div className="h-3 w-16 rounded bg-zinc-200" />
+                  <div className="flex gap-1.5">
+                    <div className="h-6 w-28 rounded-md bg-zinc-200" />
+                    <div className="h-6 w-24 rounded-md bg-zinc-200" />
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <div className="h-11 w-full rounded-xl bg-zinc-300" />
+                  <div className="mx-auto h-3 w-40 rounded bg-zinc-200" />
+                </div>
+              </div>
+
+              <div className="flex animate-pulse flex-col gap-3 rounded-2xl border border-[#d8d4ca] bg-white p-3.5 md:col-span-2 lg:col-span-12 lg:flex-row lg:items-center">
+                <div className="h-10 w-full rounded-xl bg-zinc-200 sm:max-w-xs" />
+                <div className="h-9 w-72 rounded-xl bg-zinc-200" />
               </div>
             </div>
-          ))}
-        </div>
-      ) : (
-        <DndContext
-          sensors={sensors}
-          collisionDetection={collisionDetection}
-          onDragStart={handleDndStart}
-          onDragEnd={handleDndEnd}
-          onDragCancel={handleDndCancel}
+
+            <div className="flex snap-x snap-mandatory gap-3.5 overflow-x-auto pb-2 sm:grid sm:grid-cols-2 sm:gap-4 sm:overflow-visible sm:pb-0 xl:grid-cols-4">
+              {columns.map((column) => (
+                <div
+                  key={column.id}
+                  className="flex h-[440px] w-[84vw] max-w-[330px] shrink-0 snap-start animate-pulse flex-col rounded-2xl border border-[#d8d4ca] bg-[#eae8e1] p-3.5 sm:h-[480px] sm:w-auto sm:max-w-none xl:h-[520px]"
+                >
+                  <div className="mb-4 flex items-center justify-between border-b border-[#d8d4ca] pb-2.5">
+                    <div className="h-5 w-28 rounded bg-zinc-300" />
+                    <div className="h-8 w-20 rounded-lg bg-zinc-300" />
+                  </div>
+                  <div className="flex flex-col gap-2.5">
+                    <div className="h-28 rounded-xl border border-zinc-300 bg-white p-3" />
+                    <div className="h-28 rounded-xl border border-zinc-300 bg-white p-3" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </motion.div>
+        ) : (
+          <motion.div
+            key="board-content"
+            initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+          >
+            {/* Bento Box Workspace Header */}
+            <section
+              aria-label="Ringkasan progres dan kontrol papan"
+              className="mb-5 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-12"
+            >
+        <motion.div
+          initial={shouldReduceMotion ? false : { opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.25, delay: 0.03 }}
+          className="rounded-2xl border border-[#d8d4ca] bg-white p-4 lg:col-span-5"
         >
-          <div className="grid grid-flow-col auto-cols-[minmax(260px,1fr)] gap-4 overflow-x-auto pb-2 lg:grid-flow-row lg:grid-cols-4 lg:overflow-visible lg:pb-0">
-            {columns.map((column, index) => (
-              <Column
-                key={column.id}
-                index={index}
-                column={column}
-                tasks={visibleTasks.filter((t) => t.status === column.id)}
-                hasActiveFilter={hasActiveFilter}
-                onAdd={openAddModal}
-                onEdit={openEditModal}
-                onDelete={handleDelete}
-                onMoveStatus={handleMoveStatus}
-              />
-            ))}
+          <BoardSwitcher />
+        </motion.div>
+
+        <motion.div
+          initial={shouldReduceMotion ? false : { opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.25, delay: 0.08 }}
+          className="flex flex-col justify-between gap-3 rounded-2xl border border-[#d8d4ca] bg-white p-4 lg:col-span-4"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <span className="text-[11px] font-semibold tracking-wider text-zinc-500 uppercase">
+                Progres papan
+              </span>
+              <p className="mt-0.5 text-sm font-semibold text-zinc-900">
+                {totalTasks === 0
+                  ? "Belum ada tugas"
+                  : `${doneCount} dari ${totalTasks} selesai`}
+              </p>
+            </div>
+            <span className="font-mono text-2xl leading-none font-bold text-[#1d4ed8] tabular-nums">
+              {donePct}%
+            </span>
           </div>
-          <DragOverlay>
-            {activeDragTask ? (
-              <div className="rotate-[1deg] opacity-95 shadow-lg">
-                <TaskCard
-                  task={activeDragTask}
-                  onEdit={openEditModal}
-                  onDelete={handleDelete}
-                  onMoveStatus={handleMoveStatus}
-                  isOverlay
-                />
+
+          <div
+            role="progressbar"
+            aria-label="Persentase tugas selesai"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={donePct}
+            className="flex h-2.5 w-full overflow-hidden rounded-full bg-[#e6e3db]"
+          >
+            <motion.div
+              initial={false}
+              animate={{ width: `${doneWidth}%` }}
+              transition={progressTransition}
+              className="h-full bg-[#1d4ed8]"
+            />
+            <motion.div
+              initial={false}
+              animate={{ width: `${inProgressWidth}%` }}
+              transition={progressTransition}
+              className="h-full bg-zinc-400"
+            />
+          </div>
+
+          <div className="grid grid-cols-4 gap-1.5 text-center text-[11px] text-zinc-700">
+            <div className="rounded-lg border border-zinc-200 bg-[#f3f2ee] px-1.5 py-1">
+              <span className="block text-[10px] text-zinc-500">Backlog</span>
+              <strong className="font-mono text-xs text-zinc-900 tabular-nums">
+                {backlogCount}
+              </strong>
+            </div>
+            <div className="rounded-lg border border-zinc-200 bg-[#f3f2ee] px-1.5 py-1">
+              <span className="block text-[10px] text-zinc-500">To Do</span>
+              <strong className="font-mono text-xs text-zinc-900 tabular-nums">
+                {todoCount}
+              </strong>
+            </div>
+            <div className="rounded-lg border border-zinc-200 bg-[#f3f2ee] px-1.5 py-1">
+              <span className="block text-[10px] text-zinc-500">Doing</span>
+              <strong className="font-mono text-xs text-[#1d4ed8] tabular-nums">
+                {inProgressCount}
+              </strong>
+            </div>
+            <div className="rounded-lg border border-zinc-200 bg-[#f3f2ee] px-1.5 py-1">
+              <span className="block text-[10px] text-zinc-500">Done</span>
+              <strong className="font-mono text-xs text-[#15803d] tabular-nums">
+                {doneCount}
+              </strong>
+            </div>
+          </div>
+        </motion.div>
+
+        <motion.div
+          initial={shouldReduceMotion ? false : { opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.25, delay: 0.13 }}
+          className="flex flex-col justify-between gap-3 rounded-2xl border border-[#d8d4ca] bg-white p-4 md:col-span-2 lg:col-span-3"
+        >
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold tracking-wider text-zinc-500 uppercase">
+                Sorotan
+              </span>
+              <LottieIcon animationData={aiSparkleLottie} className="h-5 w-5" />
+            </div>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              <span className="inline-flex items-center rounded-md border border-orange-200 bg-orange-50 px-2 py-0.5 text-xs font-semibold text-[#c2410c]">
+                {innovationCount} inovasi utama
+              </span>
+              {overdueCount > 0 ? (
+                <span className="inline-flex items-center rounded-md border border-red-300 bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-800">
+                  {overdueCount} terlambat
+                </span>
+              ) : (
+                <span className="inline-flex items-center rounded-md border border-zinc-200 bg-[#f3f2ee] px-2 py-0.5 text-xs font-medium text-zinc-700">
+                  Tenggat aman
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <Button
+              type="button"
+              className="min-h-[44px] w-full justify-center gap-1.5 rounded-xl"
+              onClick={() => setIsAiModalOpen(true)}
+            >
+              <Sparkles
+                className="h-4 w-4 text-[#fb923c]"
+                aria-hidden="true"
+              />
+              <span>Pecah dengan AI</span>
+            </Button>
+            <p className="text-center text-[11px] text-zinc-500">
+              Tambah manual tersedia di tiap kolom.
+            </p>
+          </div>
+        </motion.div>
+
+        <div className="flex flex-col gap-3 rounded-2xl border border-[#d8d4ca] bg-white p-3.5 md:col-span-2 lg:col-span-12 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-1 flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="relative flex-1 sm:max-w-xs">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-500"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                aria-label="Cari tugas"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Cari judul atau deskripsi..."
+                className="min-h-[42px] w-full rounded-xl border border-zinc-300 bg-[#faf9f6] py-2 pr-10 pl-9 text-sm text-zinc-900 placeholder:text-zinc-500 focus:border-[#1d4ed8] focus:bg-white focus:outline-none"
+              />
+              {query.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setQuery("")}
+                  aria-label="Hapus pencarian"
+                  className="absolute top-1/2 right-0.5 flex h-10 w-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+
+            <LayoutGroup id="board-filters">
+              <div
+                role="group"
+                aria-label="Filter prioritas dan tenggat"
+                className="flex flex-wrap items-center gap-1.5 sm:gap-1 sm:rounded-xl sm:border sm:border-zinc-300 sm:bg-[#f3f2ee] sm:p-1"
+              >
+                {FILTER_OPTIONS.map((option) => {
+                  const active = activeFilter === option.id;
+                  return (
+                    <motion.button
+                      key={option.id}
+                      type="button"
+                      aria-pressed={active}
+                      whileTap={{ scale: 0.96 }}
+                      onClick={() => setActiveFilter(option.id)}
+                      className={`relative min-h-[38px] cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors sm:min-h-[34px] sm:border-0 ${
+                        active
+                          ? "border-[#111113] text-white"
+                          : "border-zinc-300 bg-[#f3f2ee] text-zinc-700 hover:text-zinc-900 sm:bg-transparent"
+                      }`}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="board-filter-pill"
+                          transition={{
+                            type: "spring",
+                            stiffness: 420,
+                            damping: 32,
+                          }}
+                          className="absolute inset-0 rounded-lg bg-[#111113]"
+                        />
+                      )}
+                      <span className="relative z-10">{option.label}</span>
+                    </motion.button>
+                  );
+                })}
               </div>
-            ) : null}
-          </DragOverlay>
-        </DndContext>
-      )}
+            </LayoutGroup>
+          </div>
+
+          {hasActiveFilter && (
+            <button
+              type="button"
+              onClick={() => {
+                setQuery("");
+                setActiveFilter("all");
+              }}
+              className="inline-flex min-h-[38px] cursor-pointer items-center justify-center rounded-xl border border-zinc-300 bg-[#faf9f6] px-3 text-xs font-semibold text-zinc-800 transition-colors hover:bg-zinc-100"
+            >
+              Reset filter
+            </button>
+          )}
+        </div>
+            </section>
+
+            <LayoutGroup id="mobile-lane-tabs">
+              <div
+                role="navigation"
+                aria-label="Lompat ke kolom"
+                className="mb-3 grid grid-cols-4 gap-1.5 sm:hidden"
+              >
+                {columns.map((column) => {
+                  const count = visibleTasks.filter(
+                    (t) => t.status === column.id,
+                  ).length;
+                  const isActive = activeMobileLane === column.id;
+                  return (
+                    <motion.button
+                      key={column.id}
+                      type="button"
+                      whileTap={{ scale: 0.95 }}
+                      onClick={() => jumpToMobileLane(column.id, column.title)}
+                      className={`relative min-h-[40px] cursor-pointer rounded-xl border px-1.5 py-1 text-center text-[11px] font-semibold transition-colors ${
+                        isActive
+                          ? "border-[#111113] text-white"
+                          : "border-[#d8d4ca] bg-white text-zinc-700"
+                      }`}
+                    >
+                      {isActive && (
+                        <motion.span
+                          layoutId="mobile-lane-pill"
+                          transition={{
+                            type: "spring",
+                            stiffness: 420,
+                            damping: 32,
+                          }}
+                          className="absolute inset-0 rounded-[11px] bg-[#111113]"
+                        />
+                      )}
+                      <span className="relative z-10 block truncate">
+                        {column.title}
+                      </span>
+                      <span
+                        className={`relative z-10 font-mono text-[10px] tabular-nums ${
+                          isActive ? "text-zinc-300" : "text-zinc-500"
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    </motion.button>
+                  );
+                })}
+              </div>
+            </LayoutGroup>
+
+            <DndContext
+              sensors={sensors}
+              collisionDetection={collisionDetection}
+              onDragStart={handleDndStart}
+              onDragEnd={handleDndEnd}
+              onDragCancel={handleDndCancel}
+            >
+              <div
+                ref={mobileBoardRef}
+                onScroll={handleMobileBoardScroll}
+                className="flex snap-x snap-mandatory gap-3.5 overflow-x-auto pb-2 sm:grid sm:grid-cols-2 sm:gap-4 sm:overflow-visible sm:pb-0 xl:grid-cols-4"
+              >
+                {columns.map((column, index) => (
+                  <Column
+                    key={column.id}
+                    index={index}
+                    column={column}
+                    tasks={visibleTasks.filter((t) => t.status === column.id)}
+                    hasActiveFilter={hasActiveFilter}
+                    onAdd={openAddModal}
+                    onEdit={openEditModal}
+                    onDelete={handleDelete}
+                    onMoveStatus={handleMoveStatus}
+                  />
+                ))}
+              </div>
+              <DragOverlay>
+                {activeDragTask ? (
+                  <div className="rotate-[1deg] opacity-95 shadow-lg">
+                    <TaskCard
+                      task={activeDragTask}
+                      onEdit={openEditModal}
+                      onDelete={handleDelete}
+                      onMoveStatus={handleMoveStatus}
+                      isOverlay
+                    />
+                  </div>
+                ) : null}
+              </DragOverlay>
+            </DndContext>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <Modal
         isOpen={isModalOpen}
@@ -888,6 +1102,11 @@ export default function Board() {
           onCancel={closeModal}
         />
       </Modal>
+
+      <AiBreakdownModal
+        isOpen={isAiModalOpen}
+        onClose={() => setIsAiModalOpen(false)}
+      />
     </div>
   );
 }

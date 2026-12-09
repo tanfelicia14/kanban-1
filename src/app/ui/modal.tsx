@@ -8,10 +8,17 @@ interface ModalProps {
   isOpen: boolean;
   onClose: () => void;
   title: string;
+  size?: "md" | "lg";
   children: ReactNode;
 }
 
-export default function Modal({ isOpen, onClose, title, children }: ModalProps) {
+export default function Modal({
+  isOpen,
+  onClose,
+  title,
+  size = "md",
+  children,
+}: ModalProps) {
   const shouldReduceMotion = useReducedMotion();
   const titleId = useId();
 
@@ -52,7 +59,11 @@ export default function Modal({ isOpen, onClose, title, children }: ModalProps) 
                 : { opacity: 0, scale: 0.96, y: 8 }
             }
             transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-            className="w-full max-w-md rounded-xl border border-zinc-300 bg-white p-6"
+            className={`w-full rounded-xl border border-zinc-300 bg-white p-5 sm:p-6 ${
+              size === "lg"
+                ? "max-h-[90dvh] max-w-2xl overflow-y-auto"
+                : "max-w-md"
+            }`}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-4 flex items-center justify-between gap-3">
