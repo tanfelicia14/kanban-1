@@ -1,93 +1,219 @@
 "use client";
 
-import type { Task } from "@/types/task";
-import Button from "../../ui/button";
+import { useSortable } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { motion, useReducedMotion } from "motion/react";
+import { Calendar, Pencil, Trash2, User } from "lucide-react";
+import type { Task, TaskPriority, TaskStatus } from "@/types/task";
 
 interface TaskCardProps {
   task: Task;
   onEdit: (task: Task) => void;
   onDelete: (id: string) => void;
+  onMoveStatus: (id: string, status: TaskStatus) => void;
+  isOverlay?: boolean;
 }
 
-const priorityBadge: Record<string, string> = {
-  low: "bg-emerald-100 text-emerald-900",
-  medium: "bg-amber-100 text-amber-900",
-  high: "bg-red-100 text-red-900",
+const priorityMeta: Record<
+  TaskPriority,
+  { label: string; badgeClass: string }
+> = {
+  low: {
+    label: "Rendah",
+    badgeClass: "border border-zinc-300 bg-zinc-100 text-zinc-700",
+  },
+  medium: {
+    label: "Sedang",
+    badgeClass: "border border-amber-200 bg-amber-100 text-amber-800",
+  },
+  high: {
+    label: "Tinggi",
+    badgeClass: "border border-red-200 bg-red-100 text-red-800",
+  },
 };
 
-// Garis warna di sisi kiri kartu (menandai prioritas tugas)
-const priorityBorder: Record<string, string> = {
-  low: "border-l-emerald-500",
-  medium: "border-l-amber-500",
-  high: "border-l-red-600",
+export function isTaskOverdue(
+  task: Pick<Task, "dueDate" | "status">,
+): boolean {
+  if (!task.dueDate || task.status === "done") return false;
+  const datePart = task.dueDate.slice(0, 10);
+  const [year, month, day] = datePart.split("-").map(Number);
+  if (!year || !month || !day) return false;
+
+  const dueLocal = new Date(year, month - 1, day);
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return dueLocal < todayStart;
+}
+
+function formatDueDate(isoDate: string): string {
+  const datePart = isoDate.slice(0, 10);
+  const [year, month, day] = datePart.split("-").map(Number);
+  const parsed =
+    year && month && day ? new Date(year, month - 1, day) : new Date(isoDate);
+  return new Intl.DateTimeFormat("id-ID", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(parsed);
+}
+
+const quickMoveTargets: Record<
+  TaskStatus,
+  Array<{ status: TaskStatus; label: string }>
+> = {
+  backlog: [{ status: "todo", label: "Ke To Do" }],
+  todo: [{ status: "in-progress", label: "Kerjakan" }],
+  "in-progress": [
+    { status: "todo", label: "Ke To Do" },
+    { status: "done", label: "Selesai" },
+  ],
+  done: [{ status: "in-progress", label: "Buka lagi" }],
 };
 
-export default function TaskCard({ task, onEdit, onDelete }: TaskCardProps) {
-  const priority = "priority" in task && typeof task.priority === "string"
-    ? task.priority
-    : "medium";
-  const dueDate = "dueDate" in task && typeof task.dueDate === "string"
-    ? task.dueDate
-    : undefined;
+export default function TaskCard({
+  task,
+  onEdit,
+  onDelete,
+  onMoveStatus,
+  isOverlay = false,
+}: TaskCardProps) {
+  const shouldReduceMotion = useReducedMotion();
+  const overdue = isTaskOverdue(task);
+  const priority = priorityMeta[task.priority];
+  const moves = quickMoveTargets[task.status];
 
-const isOverdue = (() => {
-  if (!dueDate || task.status === "done") return false;
-  const due = new Date(dueDate);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return due < today;
-})();
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: task.id, disabled: isOverlay });
+
+  const sortableStyle = isOverlay
+    ? undefined
+    : {
+        transform: CSS.Translate.toString(transform),
+        transition,
+      };
+
+  const cardTransition = shouldReduceMotion
+    ? { duration: 0.16, ease: "easeOut" as const }
+    : { type: "spring" as const, stiffness: 380, damping: 30 };
 
   return (
     <div
-      draggable
-      onDragStart={(e) => e.dataTransfer.setData("text/plain", task.id)}
-      className={`cursor-grab rounded-lg border-l-4 bg-white p-3 shadow-sm ring-1 ring-slate-200 transition hover:-translate-y-0.5 hover:shadow-md active:cursor-grabbing ${priorityBorder[priority]}`}
+      ref={isOverlay ? undefined : setNodeRef}
+      style={sortableStyle}
+      data-task-id={task.id}
+      className={isDragging && !isOverlay ? "opacity-35" : ""}
     >
-      <div className="mb-2 flex items-start justify-between gap-2">
-        <h3 className="font-semibold text-slate-800">{task.title}</h3>
-        <span
-          className={`rounded-full px-2 py-0.5 text-xs font-medium ${priorityBadge[priority]}`}
-        >
-          {priority}
-        </span>
-      </div>
+      <motion.article
+        initial={isOverlay ? false : { opacity: 0, y: 12, scale: 0.98 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{
+          opacity: 0,
+          scale: 0.95,
+          transition: { duration: 0.14, ease: "easeOut" },
+        }}
+        whileHover={shouldReduceMotion || isOverlay ? undefined : { y: -2 }}
+        transition={cardTransition}
+        {...(isOverlay ? {} : attributes)}
+        {...(isOverlay ? {} : listeners)}
+        className={`cursor-grab touch-none rounded-lg border border-zinc-300 bg-white p-3.5 transition-colors hover:border-zinc-500 active:cursor-grabbing ${
+          task.isInnovation ? "border-l-4 border-l-[#c2410c]" : ""
+        }`}
+      >
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span
+              className={`inline-flex items-center rounded-sm px-2 py-0.5 text-[11px] font-semibold ${priority.badgeClass}`}
+            >
+              {priority.label}
+            </span>
+            {task.isInnovation && (
+              <span className="inline-flex items-center rounded-sm border border-orange-200 bg-orange-50 px-2 py-0.5 text-[11px] font-semibold text-[#c2410c]">
+                Inovasi utama
+              </span>
+            )}
+          </div>
+          {overdue && (
+            <span className="inline-flex items-center rounded-sm border border-red-300 bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-800">
+              Terlambat
+            </span>
+          )}
+        </div>
 
-      {"description" in task && typeof task.description === "string" && task.description && (
-        <p className="mb-3 text-sm text-slate-600">{task.description}</p>
-      )}
+        <h3 className="text-sm leading-snug font-semibold text-zinc-900">
+          {task.title}
+        </h3>
 
-{dueDate && (
-  <div className="mb-3 flex flex-wrap items-center gap-2">
-    <p className="font-mono text-xs text-zinc-600">
-      Tenggat:{" "}
-      {new Intl.DateTimeFormat("id-ID", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      }).format(new Date(dueDate))}
-    </p>
-    {isOverdue && (
-      <span className="rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-semibold text-white">
-        Terlambat
-      </span>
-    )}
-  </div>
-)}
+        {task.description && (
+          <p className="mt-1.5 line-clamp-3 text-xs leading-relaxed text-zinc-600">
+            {task.description}
+          </p>
+        )}
 
+        {(task.dueDate || task.assignee) && (
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+            {task.dueDate && (
+              <div
+                className={`flex items-center gap-1.5 text-xs ${
+                  overdue ? "font-medium text-red-800" : "text-zinc-600"
+                }`}
+              >
+                <Calendar className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Tenggat: {formatDueDate(task.dueDate)}</span>
+              </div>
+            )}
+            {task.assignee && (
+              <span className="inline-flex items-center gap-1 rounded-sm border border-zinc-200 bg-[#f3f2ee] px-2 py-0.5 text-[11px] font-medium text-zinc-800">
+                <User className="h-3 w-3 shrink-0 text-zinc-600" aria-hidden="true" />
+                <span>{task.assignee}</span>
+              </span>
+            )}
+          </div>
+        )}
 
-      <div className="flex gap-2">
-        <Button
-          variant="secondary"
-          className="bg-slate-100! hover:bg-slate-200!"
-          onClick={() => onEdit(task)}
-        >
-          Edit
-        </Button>
-        <Button variant="danger" onClick={() => onDelete(task.id)}>
-          Hapus
-        </Button>
-      </div>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-100 pt-2.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {moves.map((move) => (
+              <button
+                key={move.status}
+                type="button"
+                onClick={() => onMoveStatus(task.id, move.status)}
+                aria-label={`Pindahkan ${task.title} ke ${move.label}`}
+                className="inline-flex min-h-[44px] cursor-pointer items-center rounded-md border border-zinc-300 bg-[#f3f2ee] px-2.5 py-1 text-xs font-medium text-zinc-800 transition-colors hover:border-zinc-500 hover:bg-zinc-200/70 sm:min-h-[34px]"
+              >
+                {move.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => onEdit(task)}
+              aria-label={`Edit ${task.title}`}
+              className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-md border border-zinc-300 bg-white px-2.5 py-1 text-xs font-medium text-zinc-800 transition-colors hover:bg-zinc-100 sm:min-h-[34px]"
+            >
+              <Pencil className="h-3 w-3" aria-hidden="true" />
+              <span>Edit</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onDelete(task.id)}
+              aria-label={`Hapus ${task.title}`}
+              className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-md border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-800 transition-colors hover:bg-red-100 sm:min-h-[34px]"
+            >
+              <Trash2 className="h-3 w-3" aria-hidden="true" />
+              <span>Hapus</span>
+            </button>
+          </div>
+        </div>
+      </motion.article>
     </div>
   );
 }

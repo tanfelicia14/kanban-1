@@ -8,6 +8,13 @@
       "when": 1796297754623,
       "tag": "0000_absent_lockheed",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796812987509,
+      "tag": "0001_lumpy_stryfe",
+      "breakpoints": true
     }
   ]
 }

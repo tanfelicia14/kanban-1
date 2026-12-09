@@ -24,7 +24,7 @@ async function main() {
   if (existingUsers.length === 0) {
     await auth.api.signUpEmail({
       body: {
-        name: "Akun Demo Lajur",
+        name: "Akun Demo Deftly",
         email: demoEmail,
         password: demoPassword,
       },

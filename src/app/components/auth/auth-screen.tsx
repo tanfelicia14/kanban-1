@@ -1,11 +1,10 @@
 "use client";
 
-import dynamic from "next/dynamic";
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, useWatch, type Resolver } from "react-hook-form";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
 import { AlertCircle, Check, Eye, EyeOff, Loader2, RotateCcw } from "lucide-react";
 import LajurLogo from "@/app/components/brand/lajur-logo";
 import { authClient } from "@/lib/auth-client";
@@ -25,23 +24,6 @@ interface AuthScreenProps {
   configuredProviders: ProvidersResponse;
   oauthError?: string | null;
 }
-
-const AuthCanvas = dynamic(() => import("./auth-canvas"), {
-  ssr: false,
-  loading: () => (
-    <div className="flex h-full w-full flex-col justify-between bg-[#16191d] bg-[radial-gradient(circle_at_24%_22%,rgba(194,65,12,0.22),transparent_56%)] p-11 text-zinc-100">
-      <LajurLogo tone="light" />
-      <div className="max-w-md space-y-2">
-        <h2 className="text-2xl font-bold tracking-tight text-white">
-          Susun prioritas tanpa kehilangan jejak.
-        </h2>
-        <p className="text-sm leading-relaxed text-zinc-300">
-          Setiap papan tugas terhubung langsung ke akunmu.
-        </p>
-      </div>
-    </div>
-  ),
-});
 
 const PROVIDER_META: Array<{
   id: SocialProviderId;
@@ -330,388 +312,488 @@ export default function AuthScreen({
     onChange: clearServerErrorOnEdit,
   });
 
+  const formLayoutTransition = {
+    duration: 0.26,
+    ease: [0.22, 1, 0.36, 1] as const,
+  };
+
+  const panelSlideTransition = {
+    type: "spring" as const,
+    stiffness: 280,
+    damping: 30,
+    mass: 0.9,
+  };
+
+  const authScopeStyle = {
+    "--accent": "#1d4ed8",
+  } as CSSProperties;
+
   return (
-    <div className="min-h-screen w-full overflow-x-hidden bg-[#f7f5f0] lg:grid lg:grid-cols-[1.08fr_1fr]">
-      <aside className="hidden lg:block lg:min-h-screen">
-        <AuthCanvas />
-      </aside>
-
-      <main className="flex min-h-screen flex-col justify-center px-5 py-8 sm:px-8 lg:px-14">
-        <motion.div
-          initial={false}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-          className="mx-auto w-full max-w-[440px]"
-        >
-          <div className="mb-6 lg:hidden">
-            <LajurLogo tone="dark" size="sm" />
-          </div>
-
-          <div className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm sm:p-8">
-            <div className="mb-6">
-              <div
-                role="tablist"
-                aria-label="Pilih mode autentikasi"
-                className="mb-5 grid grid-cols-2 rounded-xl bg-zinc-100 p-1"
+    <div
+      style={authScopeStyle}
+      className="flex min-h-screen w-full items-stretch justify-center overflow-x-hidden bg-white md:items-center md:bg-[#f3f2ee] md:p-6 lg:p-10"
+    >
+      <LayoutGroup id="auth-deck">
+        <div className="flex w-full flex-col bg-white md:grid md:min-h-[560px] md:max-w-[940px] md:grid-cols-2 md:overflow-hidden md:rounded-xl md:border md:border-zinc-300">
+          {/* Dark Brand Switch Shutter Panel */}
+          <motion.aside
+            layout="position"
+            transition={{ layout: panelSlideTransition }}
+            className={`relative z-10 order-1 flex flex-col justify-between overflow-hidden bg-[#111113] px-5 py-4 text-zinc-100 md:p-10 lg:p-12 ${
+              mode === "login" ? "md:order-2" : "md:order-1"
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <LajurLogo tone="light" size="sm" />
+              <button
+                type="button"
+                onClick={() => switchMode(mode === "login" ? "register" : "login")}
+                className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg px-3 text-sm font-medium text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-white md:hidden"
               >
-                {(
-                  [
-                    { id: "login", label: "Masuk" },
-                    { id: "register", label: "Daftar" },
-                  ] as const
-                ).map((tab) => {
-                  const active = mode === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => switchMode(tab.id)}
-                      className={`relative min-h-[44px] rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${
-                        active
-                          ? "text-zinc-900"
-                          : "text-zinc-600 hover:text-zinc-900"
-                      }`}
-                    >
-                      {active && (
-                        <motion.span
-                          layoutId="auth-mode-pill"
-                          transition={
-                            shouldReduceMotion
-                              ? { duration: 0 }
-                              : { type: "spring", stiffness: 380, damping: 32 }
-                          }
-                          className="absolute inset-0 rounded-lg bg-white shadow-xs"
-                        />
-                      )}
-                      <span className="relative z-10">{tab.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
-                {mode === "login"
-                  ? "Masuk ke papan kerjamu"
-                  : "Buat akun Lajur baru"}
-              </h1>
-              <p className="mt-1.5 text-sm text-zinc-600">
-                {mode === "login"
-                  ? "Lanjutkan tugas yang sudah tersimpan di lajurmu."
-                  : "Atur daftar tugas pribadi dalam satu papan kerja."}
-              </p>
+                {mode === "login" ? "Daftar" : "Masuk"}
+              </button>
             </div>
 
-            {activeProviders.length > 0 && (
-              <>
-                <div className="flex flex-col gap-2.5">
-                  {activeProviders.map((provider) => {
-                    const isProviderLoading = loadingProvider === provider.id;
-                    const hasProviderError = errorProvider === provider.id;
+            <div className="relative z-10 my-auto hidden py-10 md:block">
+              <AnimatePresence mode="popLayout" initial={false}>
+                <motion.div
+                  key={`panel-${mode}`}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -10 }}
+                  transition={formLayoutTransition}
+                >
+                  <h2 className="text-2xl font-bold tracking-tight text-white lg:text-[1.75rem]">
+                    {mode === "login"
+                      ? "Belum punya akun?"
+                      : "Sudah punya akun?"}
+                  </h2>
+                  <p className="mt-2.5 max-w-[30ch] text-sm leading-relaxed text-zinc-300">
+                    {mode === "login"
+                      ? "Buat akun dulu sebelum mulai menyusun papan tugasmu."
+                      : activeProviders.length > 0
+                        ? "Masuk pakai email atau akun sosial untuk membuka papanmu."
+                        : "Masuk ke papan tugas yang sudah kamu buat."}
+                  </p>
+                  <motion.button
+                    type="button"
+                    whileTap={shouldReduceMotion ? undefined : { scale: 0.98 }}
+                    onClick={() =>
+                      switchMode(mode === "login" ? "register" : "login")
+                    }
+                    className="mt-6 inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-lg border border-zinc-500 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:border-white hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white"
+                  >
+                    {mode === "login" ? "Daftar sekarang" : "Masuk ke akun"}
+                  </motion.button>
+                </motion.div>
+              </AnimatePresence>
+            </div>
+
+            <div
+              aria-hidden="true"
+              className="pointer-events-none hidden select-none md:block"
+            >
+              <span className="-mb-10 -ml-2 block text-[6.5rem] leading-none font-extrabold tracking-tighter text-white/[0.045]">
+                Deftly
+              </span>
+            </div>
+          </motion.aside>
+
+          {/* White Form Panel */}
+          <motion.main
+            layout="position"
+            transition={{ layout: panelSlideTransition }}
+            className={`order-2 flex flex-1 flex-col justify-start bg-white px-5 pt-6 pb-14 md:justify-center md:p-10 lg:p-12 ${
+              mode === "login" ? "md:order-1" : "md:order-2"
+            }`}
+          >
+            <div className="mx-auto w-full max-w-[380px]">
+              <motion.div
+                layout="position"
+                transition={{ layout: formLayoutTransition }}
+                className="mb-6"
+              >
+                <div
+                  role="tablist"
+                  aria-label="Pilih mode akun"
+                  className="mb-6 grid grid-cols-2 border-b border-zinc-200"
+                >
+                  {(
+                    [
+                      { id: "login", label: "Masuk" },
+                      { id: "register", label: "Daftar" },
+                    ] as const
+                  ).map((tab) => {
+                    const active = mode === tab.id;
                     return (
                       <button
-                        key={provider.id}
+                        key={tab.id}
                         type="button"
-                        disabled={isBusy}
-                        onClick={() => handleSocialLogin(provider.id)}
-                        className={`flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
-                          hasProviderError
-                            ? "border-red-300 bg-red-50 text-red-900 hover:bg-red-100"
-                            : "border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-50"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => switchMode(tab.id)}
+                        className={`relative min-h-[44px] cursor-pointer px-3 py-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-[#1d4ed8] ${
+                          active
+                            ? "font-bold text-zinc-900"
+                            : "font-medium text-zinc-600 hover:text-zinc-900"
                         }`}
                       >
-                        {isProviderLoading ? (
-                          <Loader2 className="h-4 w-4 animate-spin text-zinc-700" />
-                        ) : (
-                          <ProviderIcon provider={provider.id} />
+                        <span>{tab.label}</span>
+                        {active && (
+                          <motion.span
+                            layoutId="auth-mode-underline"
+                            transition={{
+                              type: "spring",
+                              stiffness: 420,
+                              damping: 34,
+                            }}
+                            className="absolute right-0 -bottom-px left-0 h-[2px] bg-[#1d4ed8]"
+                          />
                         )}
-                        <span>
-                          {isProviderLoading
-                            ? `Menghubungkan ke ${provider.label}...`
-                            : `Lanjut dengan ${provider.label}`}
-                        </span>
                       </button>
                     );
                   })}
                 </div>
 
-                <div className="my-5 flex items-center gap-3">
-                  <div className="h-px flex-1 bg-zinc-200" />
-                  <span className="text-xs font-medium text-zinc-600">
-                    atau pakai email
-                  </span>
-                  <div className="h-px flex-1 bg-zinc-200" />
-                </div>
-              </>
-            )}
-
-            {formError && (
-              <div
-                role="alert"
-                className="mb-4 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800"
-              >
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-700" />
-                <span>{formError}</span>
-              </div>
-            )}
-
-            <form
-              onSubmit={handleSubmit(onValidSubmit, onInvalidSubmit)}
-              noValidate
-              className="space-y-4"
-            >
-              <AnimatePresence initial={false}>
-                {mode === "register" && (
-                  <motion.div
-                    key="name-field"
-                    initial={
-                      shouldReduceMotion
-                        ? { opacity: 0 }
-                        : { opacity: 0, height: 0 }
-                    }
-                    animate={
-                      shouldReduceMotion
-                        ? { opacity: 1 }
-                        : { opacity: 1, height: "auto" }
-                    }
-                    exit={
-                      shouldReduceMotion
-                        ? { opacity: 0 }
-                        : { opacity: 0, height: 0 }
-                    }
-                    transition={{ duration: 0.22, ease: "easeOut" }}
-                    className="overflow-hidden"
-                  >
-                    <div className="pb-1">
-                      <label
-                        htmlFor="auth-name"
-                        className="mb-1.5 block text-sm font-medium text-zinc-800"
-                      >
-                        Nama lengkap
-                      </label>
-                      <input
-                        id="auth-name"
-                        type="text"
-                        autoComplete="name"
-                        {...nameField}
-                        aria-invalid={Boolean(errors.name)}
-                        aria-describedby={
-                          errors.name ? "auth-name-error" : undefined
-                        }
-                        placeholder="Fabian Syah"
-                        className="min-h-[44px] w-full rounded-xl border border-zinc-400 bg-white px-3.5 py-2 text-sm text-zinc-900 placeholder:text-zinc-500 focus:border-[#c2410c]"
-                      />
-                      {errors.name?.message && (
-                        <p
-                          id="auth-name-error"
-                          role="alert"
-                          className="mt-1.5 text-xs font-medium text-red-700"
-                        >
-                          {errors.name.message}
-                        </p>
-                      )}
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-
-              <div>
-                <label
-                  htmlFor="auth-email"
-                  className="mb-1.5 block text-sm font-medium text-zinc-800"
-                >
-                  Email
-                </label>
-                <input
-                  id="auth-email"
-                  type="email"
-                  autoComplete="email"
-                  {...emailField}
-                  aria-invalid={Boolean(errors.email)}
-                  aria-describedby={
-                    errors.email ? "auth-email-error" : undefined
-                  }
-                  placeholder="nama@email.com"
-                  className="min-h-[44px] w-full rounded-xl border border-zinc-400 bg-white px-3.5 py-2 text-sm text-zinc-900 placeholder:text-zinc-500 focus:border-[#c2410c]"
-                />
-                {errors.email?.message && (
-                  <p
-                    id="auth-email-error"
-                    role="alert"
-                    className="mt-1.5 text-xs font-medium text-red-700"
-                  >
-                    {errors.email.message}
-                  </p>
-                )}
-              </div>
-
-              <div>
-                <label
-                  htmlFor="auth-password"
-                  className="mb-1.5 block text-sm font-medium text-zinc-800"
-                >
-                  Kata sandi
-                </label>
-                <div className="relative">
-                  <input
-                    id="auth-password"
-                    type={showPassword ? "text" : "password"}
-                    autoComplete={
-                      mode === "login" ? "current-password" : "new-password"
-                    }
-                    {...passwordField}
-                    aria-invalid={Boolean(errors.password)}
-                    aria-describedby={
-                      errors.password ? "auth-password-error" : undefined
-                    }
-                    placeholder="Minimal 8 karakter"
-                    className="min-h-[44px] w-full rounded-xl border border-zinc-400 bg-white py-2 pr-12 pl-3.5 text-sm text-zinc-900 placeholder:text-zinc-500 focus:border-[#c2410c]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    aria-label={
-                      showPassword
-                        ? "Sembunyikan kata sandi"
-                        : "Tampilkan kata sandi"
-                    }
-                    className="absolute top-1/2 right-1 flex h-[40px] w-[40px] -translate-y-1/2 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
-                  >
-                    {showPassword ? (
-                      <EyeOff className="h-4 w-4" />
-                    ) : (
-                      <Eye className="h-4 w-4" />
-                    )}
-                  </button>
-                </div>
-                {errors.password?.message && (
-                  <p
-                    id="auth-password-error"
-                    role="alert"
-                    className="mt-1.5 text-xs font-medium text-red-700"
-                  >
-                    {errors.password.message}
-                  </p>
-                )}
-
-                <AnimatePresence initial={false}>
-                  {mode === "register" && watchedPassword.length > 0 && (
-                    <motion.ul
-                      key="password-rules"
-                      initial={
-                        shouldReduceMotion
-                          ? { opacity: 0 }
-                          : { opacity: 0, height: 0 }
-                      }
-                      animate={
-                        shouldReduceMotion
-                          ? { opacity: 1 }
-                          : { opacity: 1, height: "auto" }
-                      }
-                      exit={
-                        shouldReduceMotion
-                          ? { opacity: 0 }
-                          : { opacity: 0, height: 0 }
-                      }
-                      className="mt-2.5 space-y-1 overflow-hidden text-xs"
+                <div className="relative overflow-hidden">
+                  <AnimatePresence mode="popLayout" initial={false}>
+                    <motion.div
+                      key={mode}
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -8 }}
+                      transition={formLayoutTransition}
                     >
-                      {passwordRules.map((rule) => (
-                        <li
-                          key={rule.label}
-                          className={`flex items-center gap-1.5 ${
-                            rule.met ? "text-emerald-700" : "text-zinc-600"
+                      <h1 className="text-2xl font-bold tracking-tight text-zinc-900 sm:text-[26px]">
+                        {mode === "login" ? "Masuk" : "Buat akun"}
+                      </h1>
+                      <p className="mt-1 text-sm text-zinc-600">
+                        {mode === "login"
+                          ? activeProviders.length > 0
+                            ? "Pakai email atau akun sosial yang terhubung."
+                            : "Isi email dan kata sandi akunmu."
+                          : "Isi data di bawah untuk membuat akun baru."}
+                      </p>
+                    </motion.div>
+                  </AnimatePresence>
+                </div>
+              </motion.div>
+
+              {activeProviders.length > 0 && (
+                <motion.div
+                  layout="position"
+                  transition={{ layout: formLayoutTransition }}
+                >
+                  <div className="flex flex-col gap-2.5">
+                    {activeProviders.map((provider) => {
+                      const isProviderLoading = loadingProvider === provider.id;
+                      const hasProviderError = errorProvider === provider.id;
+                      return (
+                        <motion.button
+                          key={provider.id}
+                          type="button"
+                          disabled={isBusy}
+                          whileTap={
+                            shouldReduceMotion ? undefined : { scale: 0.99 }
+                          }
+                          onClick={() => handleSocialLogin(provider.id)}
+                          className={`flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2.5 rounded-lg border px-3.5 py-2.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-[#1d4ed8] disabled:cursor-not-allowed disabled:opacity-60 ${
+                            hasProviderError
+                              ? "border-red-600 bg-red-50 text-red-900 hover:bg-red-100"
+                              : "border-zinc-500 bg-white text-zinc-900 hover:bg-zinc-50"
                           }`}
                         >
-                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>{rule.label}</span>
-                        </li>
-                      ))}
-                    </motion.ul>
+                          {isProviderLoading ? (
+                            <Loader2 className="h-4 w-4 animate-spin text-zinc-700" />
+                          ) : (
+                            <ProviderIcon provider={provider.id} />
+                          )}
+                          <span>
+                            {isProviderLoading
+                              ? `Menghubungkan ke ${provider.label}...`
+                              : `Lanjut pakai ${provider.label}`}
+                          </span>
+                        </motion.button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="my-5 flex items-center gap-3">
+                    <div className="h-px flex-1 bg-zinc-200" />
+                    <span className="text-xs font-medium text-zinc-600">
+                      atau lewat email
+                    </span>
+                    <div className="h-px flex-1 bg-zinc-200" />
+                  </div>
+                </motion.div>
+              )}
+
+              {formError && (
+                <motion.div
+                  layout="position"
+                  initial={{ opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={formLayoutTransition}
+                  role="alert"
+                  className="mb-4 flex items-start gap-2.5 rounded-lg border border-red-300 bg-red-50 px-3.5 py-2.5 text-sm text-red-900"
+                >
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-700" />
+                  <span>{formError}</span>
+                </motion.div>
+              )}
+
+              <form
+                onSubmit={handleSubmit(onValidSubmit, onInvalidSubmit)}
+                noValidate
+              >
+                <AnimatePresence initial={false}>
+                  {mode === "register" && (
+                    <motion.div
+                      key="name-field"
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: "auto" }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={formLayoutTransition}
+                      className="overflow-hidden"
+                    >
+                      <div className="pb-4">
+                        <label
+                          htmlFor="auth-name"
+                          className="mb-1.5 block text-sm font-medium text-zinc-900"
+                        >
+                          Nama lengkap
+                        </label>
+                        <input
+                          id="auth-name"
+                          type="text"
+                          autoComplete="name"
+                          {...nameField}
+                          aria-invalid={Boolean(errors.name)}
+                          aria-describedby={
+                            errors.name ? "auth-name-error" : undefined
+                          }
+                          placeholder="Nama lengkapmu"
+                          className="min-h-[44px] w-full rounded-lg border border-zinc-500 bg-white px-3.5 py-2 text-sm text-zinc-900 placeholder:text-zinc-500 focus:border-[#1d4ed8] focus-visible:outline-2 focus-visible:outline-[#1d4ed8]"
+                        />
+                        {errors.name?.message && (
+                          <p
+                            id="auth-name-error"
+                            role="alert"
+                            className="mt-1.5 text-xs font-medium text-red-700"
+                          >
+                            {errors.name.message}
+                          </p>
+                        )}
+                      </div>
+                    </motion.div>
                   )}
                 </AnimatePresence>
-              </div>
 
-              <div className="flex gap-2">
-                <motion.button
-                  type="submit"
-                  disabled={isBusy}
-                  animate={
-                    submitStatus === "error" && !shouldReduceMotion
-                      ? { x: [0, -6, 6, -4, 4, 0] }
-                      : { x: 0 }
-                  }
-                  transition={{ duration: 0.35 }}
-                  className={`flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-colors disabled:cursor-not-allowed disabled:opacity-70 ${
-                    submitStatus === "success"
-                      ? "bg-emerald-700"
-                      : submitStatus === "error"
-                        ? "bg-red-700 hover:bg-red-800"
-                        : "bg-[#c2410c] hover:bg-[#9a3412]"
-                  }`}
+                <motion.div
+                  layout="position"
+                  transition={{ layout: formLayoutTransition }}
+                  className="mb-4"
                 >
-                  <AnimatePresence mode="wait" initial={false}>
-                    {submitStatus === "loading" && (
-                      <motion.span
-                        key="loading"
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        className="inline-flex items-center gap-2"
+                  <label
+                    htmlFor="auth-email"
+                    className="mb-1.5 block text-sm font-medium text-zinc-900"
+                  >
+                    Email
+                  </label>
+                  <input
+                    id="auth-email"
+                    type="email"
+                    autoComplete="email"
+                    {...emailField}
+                    aria-invalid={Boolean(errors.email)}
+                    aria-describedby={
+                      errors.email ? "auth-email-error" : undefined
+                    }
+                    placeholder="nama@email.com"
+                    className="min-h-[44px] w-full rounded-lg border border-zinc-500 bg-white px-3.5 py-2 text-sm text-zinc-900 placeholder:text-zinc-500 focus:border-[#1d4ed8] focus-visible:outline-2 focus-visible:outline-[#1d4ed8]"
+                  />
+                  {errors.email?.message && (
+                    <p
+                      id="auth-email-error"
+                      role="alert"
+                      className="mt-1.5 text-xs font-medium text-red-700"
+                    >
+                      {errors.email.message}
+                    </p>
+                  )}
+                </motion.div>
+
+                <motion.div
+                  layout="position"
+                  transition={{ layout: formLayoutTransition }}
+                  className="mb-5"
+                >
+                  <label
+                    htmlFor="auth-password"
+                    className="mb-1.5 block text-sm font-medium text-zinc-900"
+                  >
+                    Kata sandi
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="auth-password"
+                      type={showPassword ? "text" : "password"}
+                      autoComplete={
+                        mode === "login" ? "current-password" : "new-password"
+                      }
+                      {...passwordField}
+                      aria-invalid={Boolean(errors.password)}
+                      aria-describedby={
+                        errors.password ? "auth-password-error" : undefined
+                      }
+                      placeholder="Minimal 8 karakter"
+                      className="min-h-[44px] w-full rounded-lg border border-zinc-500 bg-white py-2 pr-12 pl-3.5 text-sm text-zinc-900 placeholder:text-zinc-500 focus:border-[#1d4ed8] focus-visible:outline-2 focus-visible:outline-[#1d4ed8]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={
+                        showPassword
+                          ? "Sembunyikan kata sandi"
+                          : "Tampilkan kata sandi"
+                      }
+                      className="absolute top-1/2 right-0.5 flex h-11 w-11 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-2 focus-visible:outline-[#1d4ed8]"
+                    >
+                      {showPassword ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
+                  {errors.password?.message && (
+                    <p
+                      id="auth-password-error"
+                      role="alert"
+                      className="mt-1.5 text-xs font-medium text-red-700"
+                    >
+                      {errors.password.message}
+                    </p>
+                  )}
+
+                  <AnimatePresence initial={false}>
+                    {mode === "register" && watchedPassword.length > 0 && (
+                      <motion.div
+                        key="password-rules"
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: "auto" }}
+                        exit={{ opacity: 0, height: 0 }}
+                        transition={formLayoutTransition}
+                        className="overflow-hidden"
                       >
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        <span>Memproses...</span>
-                      </motion.span>
-                    )}
-                    {submitStatus === "success" && (
-                      <motion.span
-                        key="success"
-                        initial={{ opacity: 0, scale: 0.96 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={{ opacity: 0 }}
-                        className="inline-flex items-center gap-2"
-                      >
-                        <Check className="h-4 w-4" />
-                        <span>
-                          {mode === "login"
-                            ? "Berhasil masuk, membuka papan..."
-                            : "Akun dibuat, membuka papan..."}
-                        </span>
-                      </motion.span>
-                    )}
-                    {(submitStatus === "idle" || submitStatus === "error") && (
-                      <motion.span
-                        key={submitStatus}
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                      >
-                        {submitStatus === "error"
-                          ? "Periksa data dan coba lagi"
-                          : mode === "login"
-                            ? "Masuk ke Lajur"
-                            : "Buat Akun Lajur"}
-                      </motion.span>
+                        <ul className="space-y-1 pt-2.5 text-xs">
+                          {passwordRules.map((rule) => (
+                            <li
+                              key={rule.label}
+                              className={`flex items-center gap-1.5 transition-colors ${
+                                rule.met ? "text-emerald-800" : "text-zinc-600"
+                              }`}
+                            >
+                              <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>{rule.label}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </motion.div>
                     )}
                   </AnimatePresence>
-                </motion.button>
+                </motion.div>
 
-                <button
-                  type="button"
-                  disabled={isBusy}
-                  onClick={handleResetForm}
-                  aria-label="Reset form"
-                  title="Reset form"
-                  className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-3.5 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-60"
+                <motion.div
+                  layout="position"
+                  transition={{ layout: formLayoutTransition }}
+                  className="flex gap-2"
                 >
-                  <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                  <span>Reset</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </motion.div>
-      </main>
+                  <motion.button
+                    type="submit"
+                    disabled={isBusy}
+                    whileTap={shouldReduceMotion ? undefined : { scale: 0.99 }}
+                    animate={
+                      submitStatus === "error" && !shouldReduceMotion
+                        ? { x: [0, -6, 6, -4, 4, 0] }
+                        : { x: 0 }
+                    }
+                    transition={{ duration: 0.35 }}
+                    className={`relative flex min-h-[46px] flex-1 cursor-pointer items-center justify-center overflow-hidden rounded-lg px-4 py-2.5 text-sm font-semibold text-white transition-colors focus-visible:outline-2 focus-visible:outline-[#1d4ed8] disabled:cursor-not-allowed disabled:opacity-70 ${
+                      submitStatus === "success"
+                        ? "bg-emerald-800"
+                        : submitStatus === "error"
+                          ? "bg-red-700 hover:bg-red-800"
+                          : "bg-[#111113] hover:bg-[#27272a]"
+                    }`}
+                  >
+                    <AnimatePresence mode="popLayout" initial={false}>
+                      {submitStatus === "loading" && (
+                        <motion.span
+                          key="loading"
+                          initial={{ opacity: 0, y: 6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -6 }}
+                          transition={{ duration: 0.16, ease: "easeOut" }}
+                          className="inline-flex items-center gap-2"
+                        >
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          <span>Memproses...</span>
+                        </motion.span>
+                      )}
+                      {submitStatus === "success" && (
+                        <motion.span
+                          key={`success-${mode}`}
+                          initial={{ opacity: 0, y: 6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -6 }}
+                          transition={{ duration: 0.16, ease: "easeOut" }}
+                          className="inline-flex items-center gap-2"
+                        >
+                          <Check className="h-4 w-4" />
+                          <span>
+                            {mode === "login"
+                              ? "Berhasil masuk..."
+                              : "Akun dibuat..."}
+                          </span>
+                        </motion.span>
+                      )}
+                      {(submitStatus === "idle" || submitStatus === "error") && (
+                        <motion.span
+                          key={`${submitStatus}-${mode}`}
+                          initial={{ opacity: 0, y: 6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -6 }}
+                          transition={{ duration: 0.16, ease: "easeOut" }}
+                        >
+                          {submitStatus === "error"
+                            ? "Periksa lagi dan kirim ulang"
+                            : mode === "login"
+                              ? "Masuk"
+                              : "Daftar"}
+                        </motion.span>
+                      )}
+                    </AnimatePresence>
+                  </motion.button>
+
+                  <motion.button
+                    type="button"
+                    disabled={isBusy}
+                    whileTap={shouldReduceMotion ? undefined : { scale: 0.98 }}
+                    onClick={handleResetForm}
+                    aria-label="Reset form"
+                    title="Reset form"
+                    className="flex min-h-[46px] cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-zinc-500 bg-white px-3.5 text-sm font-medium text-zinc-800 transition-colors hover:bg-zinc-50 focus-visible:outline-2 focus-visible:outline-[#1d4ed8] disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                    <span>Reset</span>
+                  </motion.button>
+                </motion.div>
+              </form>
+            </div>
+          </motion.main>
+        </div>
+      </LayoutGroup>
     </div>
   );
 }
