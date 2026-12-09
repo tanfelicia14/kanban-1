@@ -1,4 +1,4 @@
-# Lajur - Kanban Board
+# Deftly - Kanban Board
 
 Aplikasi papan Kanban dengan Next.js App Router, Hono, Better Auth, Drizzle ORM (Neon PostgreSQL), Zustand, React Hook Form, dan validasi Zod end-to-end.
 
