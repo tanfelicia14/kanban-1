@@ -375,16 +375,15 @@ export default function AuthScreen({
                         ? "Masuk pakai email atau akun sosial untuk membuka papanmu."
                         : "Masuk ke papan tugas yang sudah kamu buat."}
                   </p>
-                  <motion.button
+                  <button
                     type="button"
-                    whileTap={shouldReduceMotion ? undefined : { scale: 0.98 }}
                     onClick={() =>
                       switchMode(mode === "login" ? "register" : "login")
                     }
-                    className="mt-6 inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-lg border border-zinc-500 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:border-white hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white"
+                    className="mt-6 inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-lg border border-zinc-500 px-5 py-2.5 text-sm font-semibold text-white transition-all hover:border-white hover:bg-white/10 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-white"
                   >
                     {mode === "login" ? "Daftar sekarang" : "Masuk ke akun"}
-                  </motion.button>
+                  </button>
                 </motion.div>
               </AnimatePresence>
             </div>
