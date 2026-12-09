@@ -384,7 +384,9 @@ export default function Board() {
     isLoading,
     error,
     errorStatus,
+    fetchBoards,
     fetchTasks,
+    activeBoardId,
     addTask,
     updateTask,
     deleteTask,
@@ -398,8 +400,8 @@ export default function Board() {
   const [targetStatus, setTargetStatus] = useState<TaskStatus>("todo");
 
   useEffect(() => {
-    void fetchTasks();
-  }, [fetchTasks]);
+    void fetchBoards();
+  }, [fetchBoards]);
 
   const openAddModal = (status: TaskStatus) => {
     setEditingTask(null);
@@ -707,7 +709,9 @@ export default function Board() {
             ) : (
               <button
                 type="button"
-                onClick={() => void fetchTasks()}
+                onClick={() =>
+                  void (activeBoardId ? fetchTasks() : fetchBoards())
+                }
                 className="inline-flex min-h-[36px] cursor-pointer items-center rounded-lg bg-red-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-800"
               >
                 Coba lagi
