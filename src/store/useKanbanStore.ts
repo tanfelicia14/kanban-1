@@ -9,6 +9,7 @@ import {
   type ApiErrorResponse,
 } from "@/schemas/common";
 import {
+  aiBreakdownSaveResponseSchema,
   aiBreakdownSchema,
   taskResponseSchema,
   tasksListResponseSchema,
@@ -51,14 +52,17 @@ interface KanbanStore {
   addTask: (input: CreateTaskInput) => Promise<ActionResult>;
   updateTask: (id: string, input: UpdateTaskInput) => Promise<ActionResult>;
   deleteTask: (id: string) => Promise<ActionResult>;
-  requestBreakdown: (prompt: string) => Promise<ActionResult>;
+  requestBreakdown: (prompt: string, members?: string) => Promise<ActionResult>;
   updatePreviewItem: (
     index: number,
     patch: Partial<AiBreakdownItem>,
   ) => void;
   removePreviewItem: (index: number) => void;
   togglePreviewItem: (index: number) => void;
-  saveBreakdown: () => Promise<ActionResult>;
+  saveBreakdown: (options?: {
+    targetStatus?: "backlog" | "todo";
+    newBoardTitle?: string;
+  }) => Promise<ActionResult>;
   resetAiBreakdown: () => void;
   clearError: () => void;
   reset: () => void;
@@ -409,7 +413,7 @@ export const useKanbanStore = create<KanbanStore>((set, get) => ({
     }
   },
 
-  requestBreakdown: async (prompt) => {
+  requestBreakdown: async (prompt, members) => {
     const trimmed = prompt.trim();
     if (!trimmed) {
       const message = "Deskripsi tugas wajib diisi.";
@@ -422,7 +426,10 @@ export const useKanbanStore = create<KanbanStore>((set, get) => ({
       const res = await fetch("/api/ai/breakdown", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: trimmed }),
+        body: JSON.stringify({
+          prompt: trimmed,
+          members: members?.trim() ?? "",
+        }),
       });
 
       if (!res.ok) {
@@ -487,9 +494,12 @@ export const useKanbanStore = create<KanbanStore>((set, get) => ({
       ),
     })),
 
-  saveBreakdown: async () => {
+  saveBreakdown: async (options) => {
     const boardId = get().activeBoardId;
-    if (!boardId) {
+    const newBoardTitle = options?.newBoardTitle?.trim() || undefined;
+    const targetStatus = options?.targetStatus ?? "todo";
+
+    if (!newBoardTitle && !boardId) {
       const message = "Belum ada board aktif.";
       set({ aiStatus: "error", aiError: message });
       return { ok: false, error: message, status: 400 };
@@ -508,12 +518,17 @@ export const useKanbanStore = create<KanbanStore>((set, get) => ({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          boardId,
-          tasks: selectedItems.map(({ title, description, priority }) => ({
-            title,
-            description,
-            priority,
-          })),
+          ...(newBoardTitle ? { newBoardTitle } : { boardId }),
+          targetStatus,
+          tasks: selectedItems.map(
+            ({ title, description, priority, assignee, isInnovation }) => ({
+              title,
+              description,
+              priority,
+              assignee: assignee ?? null,
+              isInnovation: Boolean(isInnovation),
+            }),
+          ),
         }),
       });
 
@@ -533,6 +548,16 @@ export const useKanbanStore = create<KanbanStore>((set, get) => ({
           fieldErrors: err.fieldErrors,
           status: res.status,
         };
+      }
+
+      const raw: unknown = await res.json().catch(() => null);
+      const parsed = aiBreakdownSaveResponseSchema.safeParse(raw);
+      if (parsed.success && parsed.data.board) {
+        const createdBoard = parsed.data.board;
+        set((state) => ({
+          boards: [...state.boards, createdBoard],
+          activeBoardId: createdBoard.id,
+        }));
       }
 
       set({ aiStatus: "saved", aiError: null });

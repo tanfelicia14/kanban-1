@@ -52,7 +52,16 @@ const upstashAuthLimiter = redis
       redis,
       limiter: Ratelimit.slidingWindow(5, "60 s"),
       analytics: true,
-      prefix: "lajur:ratelimit:auth",
+      prefix: "deftly:ratelimit:auth",
+    })
+  : null;
+
+const upstashAiLimiter = redis
+  ? new Ratelimit({
+      redis,
+      limiter: Ratelimit.slidingWindow(10, "60 s"),
+      analytics: true,
+      prefix: "deftly:ratelimit:ai",
     })
   : null;
 
@@ -61,7 +70,8 @@ interface MemoryWindow {
   resetAt: number;
 }
 
-const memoryBuckets = new Map<string, MemoryWindow>();
+const authMemoryBuckets = new Map<string, MemoryWindow>();
+const aiMemoryBuckets = new Map<string, MemoryWindow>();
 
 export interface RateLimitResult {
   success: boolean;
@@ -70,15 +80,15 @@ export interface RateLimitResult {
   reset: number;
 }
 
-/**
- * Enforces sliding-window rate limiting on login/register endpoints via Upstash Redis,
- * falling back to an in-memory bucket in local dev when Upstash env vars are not set.
- */
-export async function checkAuthRateLimit(
+async function checkSlidingLimit(
+  upstashLimiter: Ratelimit | null,
+  buckets: Map<string, MemoryWindow>,
   identifier: string,
+  maxRequests: number,
+  windowMs: number,
 ): Promise<RateLimitResult> {
-  if (upstashAuthLimiter) {
-    const result = await upstashAuthLimiter.limit(identifier);
+  if (upstashLimiter) {
+    const result = await upstashLimiter.limit(identifier);
     return {
       success: result.success,
       limit: result.limit,
@@ -88,13 +98,11 @@ export async function checkAuthRateLimit(
   }
 
   const now = Date.now();
-  const windowMs = 60_000;
-  const maxRequests = 5;
-  const current = memoryBuckets.get(identifier);
+  const current = buckets.get(identifier);
 
   if (!current || now >= current.resetAt) {
     const resetAt = now + windowMs;
-    memoryBuckets.set(identifier, { count: 1, resetAt });
+    buckets.set(identifier, { count: 1, resetAt });
     return {
       success: true,
       limit: maxRequests,
@@ -119,4 +127,35 @@ export async function checkAuthRateLimit(
     remaining: Math.max(0, maxRequests - current.count),
     reset: current.resetAt,
   };
+}
+
+/**
+ * Enforces sliding-window rate limiting on login/register endpoints via Upstash Redis,
+ * falling back to an in-memory bucket in local dev when Upstash env vars are not set.
+ */
+export async function checkAuthRateLimit(
+  identifier: string,
+): Promise<RateLimitResult> {
+  return checkSlidingLimit(
+    upstashAuthLimiter,
+    authMemoryBuckets,
+    identifier,
+    5,
+    60_000,
+  );
+}
+
+/**
+ * Enforces sliding-window rate limiting on AI breakdown requests per user.
+ */
+export async function checkAiRateLimit(
+  userId: string,
+): Promise<RateLimitResult> {
+  return checkSlidingLimit(
+    upstashAiLimiter,
+    aiMemoryBuckets,
+    `ai:${userId}`,
+    10,
+    60_000,
+  );
 }

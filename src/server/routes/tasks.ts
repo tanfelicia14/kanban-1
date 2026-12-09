@@ -23,7 +23,7 @@ const taskRoutes = new Hono<AuthEnv>();
 
 taskRoutes.use("*", requireAuthMiddleware);
 
-async function resolveOwnedBoardId(
+export async function resolveOwnedBoardId(
   userId: string,
   requestedBoardId?: string,
 ): Promise<string | null> {
