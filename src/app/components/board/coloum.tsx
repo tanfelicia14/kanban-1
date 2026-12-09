@@ -1,6 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useDroppable } from "@dnd-kit/core";
+import {
+  SortableContext,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
 import { AnimatePresence, motion } from "motion/react";
 import { Plus } from "lucide-react";
 import type { Task, TaskStatus } from "@/types/task";
@@ -16,7 +20,6 @@ interface ColumnProps {
   onEdit: (task: Task) => void;
   onDelete: (id: string) => void;
   onMoveStatus: (id: string, status: TaskStatus) => void;
-  onDropTask: (taskId: string, status: TaskStatus, targetIndex: number) => void;
 }
 
 const laneIndicator: Record<
@@ -45,22 +48,6 @@ const laneIndicator: Record<
   },
 };
 
-function getDropIndex(
-  e: React.DragEvent<HTMLElement>,
-  draggedId: string,
-): number {
-  const cards = Array.from(
-    e.currentTarget.querySelectorAll<HTMLElement>("[data-task-id]"),
-  ).filter((el) => el.dataset.taskId !== draggedId);
-
-  const index = cards.findIndex((el) => {
-    const box = el.getBoundingClientRect();
-    return e.clientY < box.top + box.height / 2;
-  });
-
-  return index === -1 ? cards.length : index; // -1 = taruh paling bawah
-}
-
 export default function Column({
   column,
   index = 0,
@@ -70,15 +57,15 @@ export default function Column({
   onEdit,
   onDelete,
   onMoveStatus,
-  onDropTask,
 }: ColumnProps) {
-  const [isOver, setIsOver] = useState(false);
+  const { setNodeRef, isOver } = useDroppable({ id: column.id });
   const meta = laneIndicator[column.id];
 
   const sortedTasks = [...tasks].sort((a, b) => a.position - b.position);
 
   return (
     <motion.section
+      ref={setNodeRef}
       initial={{ opacity: 0.92, y: 12 }}
       animate={{ opacity: 1, y: 0, scale: isOver ? 1.01 : 1 }}
       transition={{
@@ -88,17 +75,6 @@ export default function Column({
         scale: { type: "spring", stiffness: 360, damping: 28 },
       }}
       aria-label={`Lajur ${column.title}`}
-      onDragOver={(e) => {
-        e.preventDefault();
-        setIsOver(true);
-      }}
-      onDragLeave={() => setIsOver(false)}
-      onDrop={(e) => {
-        e.preventDefault();
-        setIsOver(false);
-        const taskId = e.dataTransfer.getData("text/plain");
-        if (taskId) onDropTask(taskId, column.id, getDropIndex(e, taskId));
-      }}
       className={`flex min-h-[340px] flex-col rounded-xl border p-3.5 transition-colors ${
         isOver
           ? "border-[#1d4ed8] bg-[#e5eaf5]"
@@ -137,18 +113,22 @@ export default function Column({
       </div>
 
       <div className="flex flex-1 flex-col gap-2.5">
-        <AnimatePresence mode="popLayout" initial={false}>
-          {sortedTasks.map((task) => (
-            <div key={task.id} data-task-id={task.id}>
+        <SortableContext
+          items={sortedTasks.map((t) => t.id)}
+          strategy={verticalListSortingStrategy}
+        >
+          <AnimatePresence mode="popLayout" initial={false}>
+            {sortedTasks.map((task) => (
               <TaskCard
+                key={task.id}
                 task={task}
                 onEdit={onEdit}
                 onDelete={onDelete}
                 onMoveStatus={onMoveStatus}
               />
-            </div>
-          ))}
-        </AnimatePresence>
+            ))}
+          </AnimatePresence>
+        </SortableContext>
         {tasks.length === 0 && (
           <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed border-[#c9c4b8] px-4 py-8 text-center">
             <p className="text-xs leading-relaxed text-zinc-600">

@@ -1,5 +1,7 @@
 "use client";
 
+import { useSortable } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { motion, useReducedMotion } from "motion/react";
 import { Calendar, Pencil, Trash2, User } from "lucide-react";
 import type { Task, TaskPriority, TaskStatus } from "@/types/task";
@@ -9,6 +11,7 @@ interface TaskCardProps {
   onEdit: (task: Task) => void;
   onDelete: (id: string) => void;
   onMoveStatus: (id: string, status: TaskStatus) => void;
+  isOverlay?: boolean;
 }
 
 const priorityMeta: Record<
@@ -73,30 +76,53 @@ export default function TaskCard({
   onEdit,
   onDelete,
   onMoveStatus,
+  isOverlay = false,
 }: TaskCardProps) {
   const shouldReduceMotion = useReducedMotion();
   const overdue = isTaskOverdue(task);
   const priority = priorityMeta[task.priority];
   const moves = quickMoveTargets[task.status];
 
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: task.id, disabled: isOverlay });
+
+  const sortableStyle = isOverlay
+    ? undefined
+    : {
+        transform: CSS.Translate.toString(transform),
+        transition,
+      };
+
   const cardTransition = shouldReduceMotion
     ? { duration: 0.16, ease: "easeOut" as const }
     : { type: "spring" as const, stiffness: 380, damping: 30 };
 
   return (
-    <motion.div
-      layout="position"
-      layoutId={task.id}
-      initial={{ opacity: 0, y: 12, scale: 0.98 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, scale: 0.95, transition: { duration: 0.14, ease: "easeOut" } }}
-      whileHover={shouldReduceMotion ? undefined : { y: -2 }}
-      transition={cardTransition}
+    <div
+      ref={isOverlay ? undefined : setNodeRef}
+      style={sortableStyle}
+      data-task-id={task.id}
+      className={isDragging && !isOverlay ? "opacity-35" : ""}
     >
-      <article
-        draggable
-        onDragStart={(e) => e.dataTransfer.setData("text/plain", task.id)}
-        className={`cursor-grab rounded-lg border border-zinc-300 bg-white p-3.5 transition-colors hover:border-zinc-500 active:cursor-grabbing ${
+      <motion.article
+        initial={isOverlay ? false : { opacity: 0, y: 12, scale: 0.98 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{
+          opacity: 0,
+          scale: 0.95,
+          transition: { duration: 0.14, ease: "easeOut" },
+        }}
+        whileHover={shouldReduceMotion || isOverlay ? undefined : { y: -2 }}
+        transition={cardTransition}
+        {...(isOverlay ? {} : attributes)}
+        {...(isOverlay ? {} : listeners)}
+        className={`cursor-grab touch-none rounded-lg border border-zinc-300 bg-white p-3.5 transition-colors hover:border-zinc-500 active:cursor-grabbing ${
           task.isInnovation ? "border-l-4 border-l-[#c2410c]" : ""
         }`}
       >
@@ -187,7 +213,7 @@ export default function TaskCard({
             </button>
           </div>
         </div>
-      </article>
-    </motion.div>
+      </motion.article>
+    </div>
   );
 }

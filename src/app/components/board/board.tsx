@@ -2,6 +2,20 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import {
+  DndContext,
+  DragOverlay,
+  KeyboardSensor,
+  PointerSensor,
+  pointerWithin,
+  rectIntersection,
+  useSensor,
+  useSensors,
+  type CollisionDetection,
+  type DragEndEvent,
+  type DragStartEvent,
+} from "@dnd-kit/core";
+import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { LayoutGroup, motion, useReducedMotion } from "motion/react";
@@ -33,7 +47,7 @@ import {
   POSITION_GAP,
 } from "@/lib/positions";
 import BoardSwitcher from "./board-switcher";
-import { isTaskOverdue } from "./taskcard";
+import TaskCard, { isTaskOverdue } from "./taskcard";
 
 type FormSubmitState = "idle" | "loading" | "success" | "error";
 type BoardFilter = "all" | TaskPriority | "overdue";
@@ -398,6 +412,20 @@ export default function Board() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [targetStatus, setTargetStatus] = useState<TaskStatus>("todo");
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    }),
+  );
+
+  const collisionDetection: CollisionDetection = (args) => {
+    const pointerHits = pointerWithin(args);
+    if (pointerHits.length > 0) return pointerHits;
+    return rectIntersection(args);
+  };
 
   useEffect(() => {
     void fetchBoards();
@@ -473,6 +501,64 @@ export default function Board() {
   const handleMoveStatus = async (taskId: string, status: TaskStatus) => {
     await updateTask(taskId, { status });
   };
+
+  const handleDndStart = (event: DragStartEvent) => {
+    setActiveTaskId(String(event.active.id));
+  };
+
+  const handleDndCancel = () => {
+    setActiveTaskId(null);
+  };
+
+  const handleDndEnd = (event: DragEndEvent) => {
+    setActiveTaskId(null);
+    const { active, over } = event;
+    if (!over) return;
+
+    const draggedId = String(active.id);
+    const overId = String(over.id);
+    if (draggedId === overId) return;
+
+    const draggedTask = tasks.find((t) => t.id === draggedId);
+    if (!draggedTask) return;
+
+    const isColumnDrop = columns.some((c) => c.id === overId);
+    let nextStatus: TaskStatus;
+    let targetIndex: number;
+
+    if (isColumnDrop) {
+      nextStatus = overId as TaskStatus;
+      const colTasks = visibleTasks
+        .filter((t) => t.status === nextStatus && t.id !== draggedId)
+        .sort((a, b) => a.position - b.position);
+      targetIndex = colTasks.length;
+    } else {
+      const overTask = tasks.find((t) => t.id === overId);
+      if (!overTask) return;
+      nextStatus = overTask.status;
+
+      const sortedWithDragged = visibleTasks
+        .filter((t) => t.status === nextStatus)
+        .sort((a, b) => a.position - b.position);
+      const colTasks = sortedWithDragged.filter((t) => t.id !== draggedId);
+      const overIdx = colTasks.findIndex((t) => t.id === overId);
+      targetIndex = overIdx === -1 ? colTasks.length : overIdx;
+
+      if (draggedTask.status === nextStatus) {
+        const oldIdx = sortedWithDragged.findIndex((t) => t.id === draggedId);
+        const rawOverIdx = sortedWithDragged.findIndex((t) => t.id === overId);
+        if (oldIdx !== -1 && rawOverIdx !== -1 && oldIdx < rawOverIdx) {
+          targetIndex = overIdx + 1;
+        }
+      }
+    }
+
+    handleDropTask(draggedId, nextStatus, targetIndex);
+  };
+
+  const activeDragTask = activeTaskId
+    ? (tasks.find((t) => t.id === activeTaskId) ?? null)
+    : null;
 
   const totalTasks = tasks.length;
   const backlogCount = tasks.filter((t) => t.status === "backlog").length;
@@ -751,7 +837,13 @@ export default function Board() {
           ))}
         </div>
       ) : (
-        <LayoutGroup id="kanban-board">
+        <DndContext
+          sensors={sensors}
+          collisionDetection={collisionDetection}
+          onDragStart={handleDndStart}
+          onDragEnd={handleDndEnd}
+          onDragCancel={handleDndCancel}
+        >
           <div className="grid grid-flow-col auto-cols-[minmax(260px,1fr)] gap-4 overflow-x-auto pb-2 lg:grid-flow-row lg:grid-cols-4 lg:overflow-visible lg:pb-0">
             {columns.map((column, index) => (
               <Column
@@ -764,11 +856,23 @@ export default function Board() {
                 onEdit={openEditModal}
                 onDelete={handleDelete}
                 onMoveStatus={handleMoveStatus}
-                onDropTask={handleDropTask}
               />
             ))}
           </div>
-        </LayoutGroup>
+          <DragOverlay>
+            {activeDragTask ? (
+              <div className="rotate-[1deg] opacity-95 shadow-lg">
+                <TaskCard
+                  task={activeDragTask}
+                  onEdit={openEditModal}
+                  onDelete={handleDelete}
+                  onMoveStatus={handleMoveStatus}
+                  isOverlay
+                />
+              </div>
+            ) : null}
+          </DragOverlay>
+        </DndContext>
       )}
 
       <Modal
