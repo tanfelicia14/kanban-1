@@ -420,6 +420,7 @@ export default function Board() {
     addTask,
     updateTask,
     deleteTask,
+    moveTasks,
     clearError,
   } = useKanbanStore();
 
@@ -433,6 +434,20 @@ export default function Board() {
   const [activeMobileLane, setActiveMobileLane] =
     useState<TaskStatus>("backlog");
   const mobileBoardRef = useRef<HTMLDivElement>(null);
+  const laneLockUntil = useRef(0);
+
+  const normalizedQuery = query.trim().toLowerCase();
+  const visibleTasks = tasks.filter((t) => {
+    const matchesQuery =
+      normalizedQuery.length === 0 ||
+      t.title.toLowerCase().includes(normalizedQuery) ||
+      (t.description ?? "").toLowerCase().includes(normalizedQuery);
+
+    if (!matchesQuery) return false;
+    if (activeFilter === "all") return true;
+    if (activeFilter === "overdue") return isTaskOverdue(t);
+    return t.priority === activeFilter;
+  });
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -488,37 +503,65 @@ export default function Board() {
     await deleteTask(id);
   };
 
+  const byPosition = (a: Task, b: Task) => a.position - b.position;
+
   const handleDropTask = (
     taskId: string,
     status: TaskStatus,
-    targetIndex: number,
+    visibleIndex: number,
   ) => {
-    const column = tasks
+    const dragged = tasks.find((t) => t.id === taskId);
+    if (!dragged) return;
+
+      const column = tasks
       .filter((t) => t.status === status && t.id !== taskId)
-      .sort((a, b) => a.position - b.position);
+      .sort(byPosition);
+
+    // targetIndex dihitung terhadap kartu yang tampil (pencarian + filter),
+    // jadi petakan ke index di daftar penuh lewat id yang sama dengan visibleTasks.
+    const visibleIds = new Set(visibleTasks.map((t) => t.id));
+    const visible = column.filter((t) => visibleIds.has(t.id));
+    const anchor = visible[visibleIndex];
+    const targetIndex = anchor
+      ? column.findIndex((t) => t.id === anchor.id)
+      : column.length;
+
+    // Dijatuhkan di tempat yang sama: tidak perlu request
+    if (dragged.status === status) {
+      const currentIndex = tasks
+        .filter((t) => t.status === status)
+        .sort(byPosition)
+        .findIndex((t) => t.id === taskId);
+      if (currentIndex === targetIndex) return;
+    }
+
     const position = isStrictlyIncreasing(column)
       ? calculatePosition(column, targetIndex)
       : null;
 
     if (position !== null) {
-      void updateTask(taskId, { status, position });
+      void moveTasks([{ id: taskId, status, position }]);
       return;
     }
 
+    // Celah habis: nomori ulang kolom, kirim hanya yang berubah
+    const oldPos = new Map(column.map((t) => [t.id, t.position]));
     const orderedIds = column.map((t) => t.id);
     orderedIds.splice(targetIndex, 0, taskId);
 
-    orderedIds.forEach((id, i) => {
-      const newPos = (i + 1) * POSITION_GAP;
-      if (id === taskId) {
-        void updateTask(id, { status, position: newPos });
-      } else if (column.find((t) => t.id === id)?.position !== newPos) {
-        void updateTask(id, { position: newPos });
-      }
-    });
+    const moves = orderedIds
+      .map((id, i) => ({
+        id,
+        position: (i + 1) * POSITION_GAP,
+        status: id === taskId ? status : undefined,
+      }))
+      .filter((m) => m.id === taskId || oldPos.get(m.id) !== m.position);
+
+    void moveTasks(moves);
   };
 
   const handleMoveStatus = async (taskId: string, status: TaskStatus) => {
+    handleDropTask(taskId, status, Number.POSITIVE_INFINITY);
     await updateTask(taskId, { status });
   };
 
@@ -587,16 +630,21 @@ export default function Board() {
     const target = container.querySelector<HTMLElement>(
       `[aria-label="Lajur ${title}"]`,
     );
-    if (target) {
-      target.scrollIntoView({
-        behavior: shouldReduceMotion ? "auto" : "smooth",
-        inline: "start",
-        block: "nearest",
-      });
-    }
+    if (!target) return; {
+    laneLockUntil.current = Date.now() + 700;
+    const left =
+      container.scrollLeft +
+      target.getBoundingClientRect().left -
+      container.getBoundingClientRect().left;
+    container.scrollTo({
+      left,
+      behavior: shouldReduceMotion ? "auto" : "smooth",
+    });
   };
 
-  const handleMobileBoardScroll = () => {
+ const handleMobileBoardScroll = () => {
+    if (activeTaskId !== null) return; 
+    if (Date.now() < laneLockUntil.current) return; 
     const container = mobileBoardRef.current;
     if (!container) return;
     const containerLeft = container.getBoundingClientRect().left;
@@ -633,20 +681,7 @@ export default function Board() {
       ? Math.min(100 - doneWidth, (inProgressCount / totalTasks) * 100)
       : 0;
 
-  const normalizedQuery = query.trim().toLowerCase();
   const hasActiveFilter = normalizedQuery.length > 0 || activeFilter !== "all";
-
-  const visibleTasks = tasks.filter((t) => {
-    const matchesQuery =
-      normalizedQuery.length === 0 ||
-      t.title.toLowerCase().includes(normalizedQuery) ||
-      (t.description ?? "").toLowerCase().includes(normalizedQuery);
-
-    if (!matchesQuery) return false;
-    if (activeFilter === "all") return true;
-    if (activeFilter === "overdue") return isTaskOverdue(t);
-    return t.priority === activeFilter;
-  });
 
   const progressTransition = shouldReduceMotion
     ? { duration: 0.2, ease: "easeOut" as const }
@@ -660,7 +695,7 @@ export default function Board() {
       {error && (
         <div
           role="alert"
-          className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+          className="sticky top-2 z-40 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 shadow-md"
         >
           <div className="flex items-center gap-2">
             <AlertCircle className="h-4 w-4 shrink-0 text-red-700" />
@@ -1055,7 +1090,9 @@ export default function Board() {
               <div
                 ref={mobileBoardRef}
                 onScroll={handleMobileBoardScroll}
-                className="flex snap-x snap-mandatory gap-3.5 overflow-x-auto pb-2 sm:grid sm:grid-cols-2 sm:gap-4 sm:overflow-visible sm:pb-0 xl:grid-cols-4"
+                className={`flex gap-3.5 overflow-x-auto overscroll-x-contain pb-2 sm:grid sm:grid-cols-2 sm:gap-4 sm:overflow-visible sm:pb-0 xl:grid-cols-4 ${
+                  activeTaskId !== null ? "snap-none" : "snap-x snap-mandatory"
+                }`}
               >
                 {columns.map((column, index) => (
                   <Column
@@ -1067,11 +1104,11 @@ export default function Board() {
                     onAdd={openAddModal}
                     onEdit={openEditModal}
                     onDelete={handleDelete}
-                    onMoveStatus={handleMoveStatus}
+                    onMoveStatus={handleMoveStatus}  
                   />
                 ))}
               </div>
-              <DragOverlay>
+                <DragOverlay dropAnimation={null}>
                 {activeDragTask ? (
                   <div className="rotate-[1deg] opacity-95 shadow-lg">
                     <TaskCard
@@ -1109,4 +1146,4 @@ export default function Board() {
       />
     </div>
   );
-}
+  }}

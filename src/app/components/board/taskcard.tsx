@@ -119,19 +119,8 @@ export default function TaskCard({
           transition: { duration: 0.14, ease: "easeOut" },
         }}
         whileHover={shouldReduceMotion || isOverlay ? undefined : { y: -2 }}
-        transition={cardTransition}
-        onPointerDown={
-          isOverlay
-            ? undefined
-            : (e) => {
-                (
-                  listeners?.onPointerDown as
-                    | React.PointerEventHandler<HTMLElement>
-                    | undefined
-                )?.(e);
-              }
-        }
-        className={`cursor-grab touch-none rounded-xl border border-[#d8d4ca] bg-white p-3.5 transition-colors hover:border-zinc-500 active:cursor-grabbing ${
+                transition={cardTransition}
+        className={`select-none [-webkit-touch-callout:none] rounded-xl border border-[#d8d4ca] bg-white p-3.5 transition-colors hover:border-zinc-500 ${
           task.isInnovation ? "border-l-4 border-l-[#c2410c]" : ""
         }`}
       >
@@ -154,12 +143,12 @@ export default function TaskCard({
             )}
           </div>
           {!isOverlay && (
-            <button
+              <button
               type="button"
               aria-label={`Seret ${task.title}`}
               {...attributes}
               {...listeners}
-              className="-mt-0.5 -mr-1 inline-flex h-7 w-7 shrink-0 cursor-grab items-center justify-center rounded-md text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 active:cursor-grabbing"
+              className="relative -mt-0.5 -mr-1 inline-flex h-7 w-7 shrink-0 cursor-grab touch-none select-none items-center justify-center rounded-md text-zinc-400 before:absolute before:-inset-2.5 hover:bg-zinc-100 hover:text-zinc-700 active:cursor-grabbing"
             >
               <GripVertical className="h-4 w-4" aria-hidden="true" />
             </button>
