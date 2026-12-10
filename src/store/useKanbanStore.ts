@@ -16,13 +16,22 @@ import {
   type AiBreakdownItem,
   type CreateTaskInput,
   type Task,
+  type TaskStatus,
   type UpdateTaskInput,
 } from "@/schemas/task";
 
 type Board = z.infer<typeof boardResponseSchema>;
 
-export type AiStatus = "idle" | "loading" | "error" | "saved";
+export interface TaskMove {
+id: string;
+position: number;
+status?: TaskStatus; // kosong = tetap di kolom yang sama
+}
 
+type MoveOutcome =
+  | { ok: true; task: Task }
+  | { ok: false; error: string; status: number };
+export type AiStatus = "idle" | "loading" | "error" | "saved";
 export interface AiPreviewItem extends AiBreakdownItem {
   selected: boolean;
 }
@@ -52,6 +61,7 @@ interface KanbanStore {
   addTask: (input: CreateTaskInput) => Promise<ActionResult>;
   updateTask: (id: string, input: UpdateTaskInput) => Promise<ActionResult>;
   deleteTask: (id: string) => Promise<ActionResult>;
+  moveTasks: (moves: TaskMove[]) => Promise<ActionResult>;
   requestBreakdown: (prompt: string, members?: string) => Promise<ActionResult>;
   updatePreviewItem: (
     index: number,
@@ -412,7 +422,78 @@ export const useKanbanStore = create<KanbanStore>((set, get) => ({
       return { ok: false, error: message, status: 0 };
     }
   },
+  
+  moveTasks: async (moves) => {
+    if (moves.length === 0) return { ok: true };
 
+    const byId = new Map(moves.map((m) => [m.id, m]));
+    const snapshot = new Map(
+      get().tasks.filter((t) => byId.has(t.id)).map((t) => [t.id, t]),
+    );
+
+    // 1) Optimistik: kartu dan badge langsung berubah
+    set((state) => ({
+      error: null,
+      errorStatus: null,
+      tasks: state.tasks.map((t) => {
+        const m = byId.get(t.id);
+        return m ? { ...t, position: m.position, status: m.status ?? t.status } : t;
+      }),
+    }));
+
+    // 2) Sinkronkan ke server
+    const results = await Promise.all(
+      moves.map(async (m): Promise<MoveOutcome> => {
+        try {
+          const res = await fetch(`/api/tasks/${m.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              position: m.position,
+              ...(m.status ? { status: m.status } : {}),
+            }),
+          });
+          if (!res.ok) {
+            const err = await parseErrorResponse(res, "Gagal memindahkan task.");
+            return { ok: false, error: err.error, status: res.status };
+          }
+          const parsed = taskResponseSchema.safeParse(await res.json());
+          if (!parsed.success) {
+            return { ok: false, error: "Respons pemindahan task tidak valid.", status: 500 };
+          }
+          return { ok: true, task: parsed.data };
+        } catch {
+          return {
+            ok: false,
+            error: "Tidak bisa terhubung ke server. Perpindahan dibatalkan.",
+            status: 0,
+          };
+        }
+      }),
+    );
+
+    const saved = new Map<string, Task>();
+    let failure: { error: string; status: number } | null = null;
+    for (const r of results) {
+      if (r.ok) saved.set(r.task.id, r.task);
+      else failure ??= { error: r.error, status: r.status };
+    }
+
+    // 3) Gagal: kembalikan hanya kartu yang tadi dipindah
+    if (failure) {
+      const { error, status } = failure;
+      set((state) => ({
+        tasks: state.tasks.map((t) => snapshot.get(t.id) ?? t),
+        error,
+        errorStatus: status,
+      }));
+      return { ok: false, error, status };
+    }
+
+    // 4) Sukses: pakai data resmi dari server (updatedAt dll)
+    set((state) => ({ tasks: state.tasks.map((t) => saved.get(t.id) ?? t) }));
+    return { ok: true };
+  },
   requestBreakdown: async (prompt, members) => {
     const trimmed = prompt.trim();
     if (!trimmed) {

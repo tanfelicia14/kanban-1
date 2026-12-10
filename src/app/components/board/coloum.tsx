@@ -79,12 +79,11 @@ export default function Column({
     <motion.section
       ref={setNodeRef}
       initial={{ opacity: 0.92, y: 12 }}
-      animate={{ opacity: 1, y: 0, scale: isOver ? 1.01 : 1 }}
+      animate={{ opacity: 1, y: 0 }}
       transition={{
         duration: 0.28,
         delay: index * 0.05,
         ease: [0.22, 1, 0.36, 1],
-        scale: { type: "spring", stiffness: 360, damping: 28 },
       }}
       aria-label={`Lajur ${column.title}`}
       className={`flex h-[440px] w-[84vw] max-w-[330px] shrink-0 snap-start flex-col overflow-hidden rounded-2xl border p-3.5 transition-colors sm:h-[480px] sm:w-auto sm:max-w-none xl:h-[520px] ${
@@ -134,13 +133,13 @@ export default function Column({
         <div
           ref={listRef}
           onScroll={handleListScroll}
-          className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain scroll-smooth pr-1 [scrollbar-color:#c9c4b8_transparent] [scrollbar-width:thin]"
+                    className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain pr-1 [scrollbar-color:#c9c4b8_transparent] [scrollbar-width:thin]"
         >
           <SortableContext
             items={sortedTasks.map((t) => t.id)}
             strategy={verticalListSortingStrategy}
           >
-            <AnimatePresence mode="popLayout" initial={false}>
+              <AnimatePresence initial={false}>
               {sortedTasks.map((task) => (
                 <TaskCard
                   key={task.id}
