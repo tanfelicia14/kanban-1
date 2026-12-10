@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { db } from "@/db";
 import { boards, tasks } from "@/db/schema";
 import { apiErrorResponseSchema } from "@/schemas/common";
+import { POSITION_GAP } from "@/lib/positions";
 import {
   createTaskSchema,
   deleteTaskResponseSchema,
@@ -120,7 +121,7 @@ taskRoutes.post(
         )
         .orderBy(desc(tasks.position))
         .limit(1);
-      position = lastInColumn ? lastInColumn.position + 1 : 0;
+       position = lastInColumn ? lastInColumn.position + POSITION_GAP : POSITION_GAP;
     }
 
     const [created] = await db

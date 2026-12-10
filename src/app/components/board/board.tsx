@@ -323,6 +323,7 @@ export default function Board() {
     addTask,
     updateTask,
     deleteTask,
+    moveTask,
     clearError,
   } = useKanbanStore();
 
@@ -374,34 +375,60 @@ export default function Board() {
     await deleteTask(id);
   };
 
- const handleDropTask = (
-  taskId: string,
-  status: TaskStatus,
-  targetIndex: number,
-) => {
-   const column = tasks
-    .filter((t) => t.status === status && t.id !== taskId)
-    .sort((a, b) => a.position - b.position);
-  const position = isStrictlyIncreasing(column)
-    ? calculatePosition(column, targetIndex)
-    : null;
+   const byPosition = (a: Task, b: Task) => a.position - b.position;
 
-  if (position !== null) {
-    updateTask(taskId, { status, position });
-    return;
-  }
- const orderedIds = column.map((t) => t.id);
-  orderedIds.splice(targetIndex, 0, taskId);
+  const handleDropTask = (
+    taskId: string,
+    status: TaskStatus,
+    visibleIndex: number,
+  ) => {
+    const dragged = tasks.find((t) => t.id === taskId);
+    if (!dragged) return;
 
-  orderedIds.forEach((id, i) => {
-    const newPos = (i + 1) * POSITION_GAP;
-    if (id === taskId) {
-      updateTask(id, { status, position: newPos });
-    } else if (column.find((t) => t.id === id)?.position !== newPos) {
-      updateTask(id, { position: newPos });
+    const needle = query.toLowerCase();
+    const column = tasks
+      .filter((t) => t.status === status && t.id !== taskId)
+      .sort(byPosition);
+
+    const visible = column.filter((t) => t.title.toLowerCase().includes(needle));
+    const anchor = visible[visibleIndex];
+    const targetIndex = anchor
+      ? column.findIndex((t) => t.id === anchor.id)
+      : column.length;
+
+    if (dragged.status === status) {
+      const currentIndex = tasks
+        .filter((t) => t.status === status)
+        .sort(byPosition)
+        .findIndex((t) => t.id === taskId);
+      if (currentIndex === targetIndex) return;
     }
-  });
-};
+
+    const position = isStrictlyIncreasing(column)
+      ? calculatePosition(column, targetIndex)
+      : null;
+
+    if (position !== null) {
+      void moveTask({ id: taskId, status, position });
+      return;
+    }
+
+    const oldPos = new Map(column.map((t) => [t.id, t.position]));
+    const orderedIds = column.map((t) => t.id);
+    orderedIds.splice(targetIndex, 0, taskId);
+
+    const moves = orderedIds
+      .map((id, i) => ({
+        id,
+        position: (i + 1) * POSITION_GAP,
+        status: id === taskId ? status : undefined,
+      }))
+      .filter((m) => m.id === taskId || oldPos.get(m.id) !== m.position);
+
+    moves.forEach((move) => {
+      void moveTask(move);
+    });
+  };
 
   const visibleTasks = tasks.filter((t) =>
     t.title.toLowerCase().includes(query.toLowerCase()),
@@ -440,7 +467,7 @@ export default function Board() {
       {error && (
         <div
           role="alert"
-          className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+          className="sticky top-2 z-40 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 shadow-md"
         >
           <div className="flex items-center gap-2">
             <AlertCircle className="h-4 w-4 shrink-0 text-red-700" />
@@ -507,6 +534,12 @@ export default function Board() {
               onEdit={(task) => openEditModal(task as Task)}
               onDelete={handleDelete}
               onDropTask={handleDropTask}
+              onMove={(taskId, status) => {
+                const task = tasks.find((item) => item.id === taskId);
+                if (task) {
+                  void moveTask({ id: taskId, status, position: task.position });
+                }
+              }}
             />
           ))}
         </div>

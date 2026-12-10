@@ -13,11 +13,21 @@ import {
   tasksListResponseSchema,
   type CreateTaskInput,
   type Task,
+  type TaskStatus,
   type UpdateTaskInput,
 } from "@/schemas/task";
 
 type Board = z.infer<typeof boardResponseSchema>;
 
+export interface TaskMove {
+  id: string;
+  position: number;
+  status?: TaskStatus;
+}
+
+type MoveOutcome =
+  | { ok: true; task: Task }
+  | { ok: false; error: string; status: number };
 export interface ActionResult {
   ok: boolean;
   error?: string;
@@ -42,6 +52,7 @@ interface KanbanStore {
   deleteTask: (id: string) => Promise<ActionResult>;
   clearError: () => void;
   reset: () => void;
+  moveTask: (move: TaskMove) => Promise<MoveOutcome>;
 }
 
 async function parseErrorResponse(
@@ -326,6 +337,40 @@ export const useKanbanStore = create<KanbanStore>((set, get) => ({
       return { ok: true };
     } catch {
       const message = "Tidak bisa terhubung ke server. Task gagal dihapus.";
+      set({ error: message, errorStatus: 0 });
+      return { ok: false, error: message, status: 0 };
+    }
+  },
+
+  moveTask: async ({ id, position, status }) => {
+    set({ error: null, errorStatus: null });
+    try {
+      const res = await fetch(`/api/tasks/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ position, ...(status ? { status } : {}) }),
+      });
+
+      if (!res.ok) {
+        const err = await parseErrorResponse(res, "Gagal memindahkan task.");
+        set({ error: err.error, errorStatus: res.status });
+        return { ok: false, error: err.error, status: res.status };
+      }
+
+      const raw: unknown = await res.json();
+      const parsed = taskResponseSchema.safeParse(raw);
+      if (!parsed.success) {
+        const message = "Respons pemindahan task tidak valid.";
+        set({ error: message, errorStatus: 500 });
+        return { ok: false, error: message, status: 500 };
+      }
+
+      set((state) => ({
+        tasks: state.tasks.map((task) => (task.id === id ? parsed.data : task)),
+      }));
+      return { ok: true, task: parsed.data };
+    } catch {
+      const message = "Tidak bisa terhubung ke server. Task belum dipindahkan.";
       set({ error: message, errorStatus: 0 });
       return { ok: false, error: message, status: 0 };
     }

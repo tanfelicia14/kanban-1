@@ -13,6 +13,7 @@ interface ColumnProps {
   onEdit: (task: Task) => void;
   onDelete: (id: string) => void;
   onDropTask: (taskId: string, status: TaskStatus, targetIndex: number) => void;
+  onMove: (taskId: string, status: TaskStatus) => void;
 }
 
 // Satu objek berisi semua class warna per kolom
@@ -66,6 +67,7 @@ export default function Column({
   onEdit,
   onDelete,
   onDropTask,
+  onMove,
 }: ColumnProps) {
   const [isOver, setIsOver] = useState(false);
   const theme = columnTheme[column.id];
@@ -78,9 +80,8 @@ export default function Column({
         e.preventDefault();
         setIsOver(true);
       }}
-      onDragLeave={() => setIsOver(false)}
-      onDrop={(e) => {
-        e.preventDefault();
+           onDragLeave={(e) => {
+        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
         setIsOver(false);
         const taskId = e.dataTransfer.getData("text/plain");
         if (taskId) onDropTask(taskId, column.id, getDropIndex(e, taskId));
@@ -106,7 +107,7 @@ export default function Column({
       <div className="flex flex-col gap-3">
          {sortedTasks.map((task) => (
           <div key={task.id} data-task-id={task.id}>
-            <TaskCard task={task} onEdit={onEdit} onDelete={onDelete} />
+            <TaskCard task={task} onEdit={onEdit} onDelete={onDelete} onMove={onMove} />
           </div>
         ))}
         {tasks.length === 0 && (
